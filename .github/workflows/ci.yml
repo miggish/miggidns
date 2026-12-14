@@ -9,6 +9,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Line tables only: panics and backtraces keep file and line, builds and
+  # the cache are smaller.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   fmt:
@@ -25,6 +28,8 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq protobuf-compiler
       - run: rustup toolchain install stable --profile minimal -c clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
   test:
@@ -34,6 +39,8 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq protobuf-compiler
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked --workspace --all-features --exclude miggidns-e2e
       - run: cargo test --locked -p miggidns-e2e --lib
 
@@ -59,4 +66,8 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq protobuf-compiler bind9-dnsutils just
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # A failing test still leaves a good build to cache.
+          cache-on-failure: true
       - run: just e2e
