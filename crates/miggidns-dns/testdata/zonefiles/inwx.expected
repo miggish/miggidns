@@ -1,0 +1,13 @@
+soa	L3	3600	ns.inwx.de. hostmaster.inwx.de. 2026112803 10800 3600 604800 3600
+L10	@	86400	NS	ns.inwx.de.
+L11	@	86400	NS	ns2.inwx.de.
+L12	@	86400	NS	ns3.inwx.eu.
+L13	@	3600	A	198.51.100.4
+L14	@	3600	MX	10 mx.example.org.
+L15	mx	3600	A	198.51.100.5
+L16	www	3600	CNAME	example.org.
+L17	@	3600	TXT	v=spf1 mx -all
+L18	_autodiscover._tcp	3600	SRV	0 0 443 mail.inwx.de.
+L19	host	3600	SSHFP	4 2 2BB183AF0E0F4FF10D4BB0E1AEE4F7F3DF6C4B6D18F7F37BD3BB56A7B1E0C0D1
+L20	4.100.51.198.in-addr	3600	PTR	example.org.
+L21	@	3600	HTTPS	1 . alpn="h2,h3" ipv4hint="198.51.100.4"

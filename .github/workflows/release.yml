@@ -1,0 +1,77 @@
+# Push a tag vX.Y.Z (matching the workspace version in Cargo.toml) to publish
+# a release with static binaries of the node and the control plane, the
+# node's systemd unit and config example, and their SHA-256 sums.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
+      - name: Toolchain
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools protobuf-compiler
+          rustup toolchain install stable --profile minimal --target ${{ matrix.arch }}-unknown-linux-musl
+      - name: Test
+        run: |
+          cargo test --release --locked --workspace --exclude miggidns-e2e
+          cargo test --release --locked -p miggidns-e2e --lib
+      - name: Build
+        env:
+          # cc looks for <arch>-linux-musl-gcc; musl-tools has musl-gcc, which
+          # builds for the runner's own architecture.
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+        run: |
+          target=${{ matrix.arch }}-unknown-linux-musl
+          export MIGGIDNS_REVISION=${GITHUB_SHA::7}
+          cargo build --release --locked -p miggidns-node -p miggidns-cp --target $target
+          for bin in miggidns miggidns-cp; do
+            cp target/$target/release/$bin $bin-${{ matrix.arch }}-linux-musl
+            ./$bin-${{ matrix.arch }}-linux-musl --version
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: miggidns-${{ matrix.arch }}
+          path: miggidns*-${{ matrix.arch }}-linux-musl
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Assets
+        run: |
+          cp crates/miggidns-node/deploy/miggidns.service crates/miggidns-node/deploy/miggidns.toml.example out/
+          cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "miggiDNS $GITHUB_REF_NAME" --generate-notes out/*

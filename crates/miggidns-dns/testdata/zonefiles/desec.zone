@@ -1,0 +1,16 @@
+example.dedyn.io. 3600 IN SOA set.an.example. get.desec.io. 2026112825 86400 3600 2419200 3600
+example.dedyn.io. 3600 IN NS ns1.desec.io.
+example.dedyn.io. 3600 IN NS ns2.desec.org.
+example.dedyn.io. 3600 IN DNSKEY 257 3 13 tR5ZtKtyE1OsUz0iMSAs16ovsrqjUoTuGwDWDaRHqOcyQXbwBf6UuBLzRgSAhOHmtXvy+/F6VWT0qRDSp6pnfw==
+example.dedyn.io. 3600 IN CDS 6006 13 2 d0b5bbc5e4bc2f9a77d7a4a91d1b06a33d34c2bf8cb04ed65c2a5b86e4da8f0d
+example.dedyn.io. 3600 IN CDNSKEY 257 3 13 tR5ZtKtyE1OsUz0iMSAs16ovsrqjUoTuGwDWDaRHqOcyQXbwBf6UuBLzRgSAhOHmtXvy+/F6VWT0qRDSp6pnfw==
+example.dedyn.io. 60 IN A 192.0.2.80
+example.dedyn.io. 60 IN AAAA 2001:db8:80::1
+www.example.dedyn.io. 3600 IN CNAME example.dedyn.io.
+example.dedyn.io. 3600 IN TXT "v=spf1 -all"
+default._domainkey.example.dedyn.io. 3600 IN TXT "v=DKIM1; k=rsa; " "p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzX1m0" "kFz0V1d7kH5u2Jc5ZcR6KqTnV7oZ0y5q7J0Rk0n4b5o1mXhC3wT2lQx8oWvYk5f4d9sJ0e2"
+_acme-challenge.example.dedyn.io. 300 IN TXT "Tq3zH0k8yF_n1aQx-4bV0rS2mWcLd7pE9gJ6uK5iO3t"
+example.dedyn.io. 3600 IN CAA 0 issue "letsencrypt.org"
+example.dedyn.io. 3600 IN CAA 128 issuewild ";"
+_443._tcp.example.dedyn.io. 3600 IN TLSA 3 1 1 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1
+_dns.example.dedyn.io. 3600 IN SVCB 1 dns.example.dedyn.io. alpn="dot" port="853"

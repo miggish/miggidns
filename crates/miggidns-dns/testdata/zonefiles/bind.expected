@@ -1,0 +1,23 @@
+soa	L1	3600	ns1.example.net. hostmaster.example.net. 2026112801 7200 3600 1209600 3600
+L2	@	3600	NS	ns1.example.net.
+L3	@	3600	NS	ns2.example.net.
+L4	@	300	A	192.0.2.1
+L5	@	3600	MX	10 mail.example.net.
+L6	@	3600	TXT	v=spf1 mx -all
+L7	@	3600	AAAA	2001:db8::1
+L8	@	3600	CAA	0 issue "letsencrypt.org"
+L9	@	3600	HTTPS	1 . alpn="h2,h3" port="443" ipv4hint="192.0.2.1"
+L10	_dmarc	3600	TXT	v=DMARC1; p=none; rua=mailto:d@example.net
+L11	_sip._tcp	3600	SRV	10 60 5060 sip.example.net.
+L12	_443._tcp.www	3600	TLSA	3 1 1 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1
+L13	_dns	3600	SVCB	1 dns.example.net. alpn="dot" port="853"
+L14	1.2	3600	PTR	host.example.net.
+L15	*.apps	300	CNAME	ingress.example.net.
+L16	host	3600	SSHFP	4 2 2BB183AF0E0F4FF10D4BB0E1AEE4F7F3DF6C4B6D18F7F37BD3BB56A7B1E0C0D1
+L17	mail	3600	A	192.0.2.25
+L18	ns1	3600	A	192.0.2.53
+L19	ns2	3600	A	198.51.100.53
+L20	quoted	3600	TXT	say \"hi\"back\\slashcaf\195\169semi;colon
+L21	sub	86400	NS	ns.sub.example.net.
+L22	ns.sub	86400	A	192.0.2.99
+L23	www	3600	CNAME	example.net.

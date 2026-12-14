@@ -1,0 +1,134 @@
+---
+title: DNSSEC
+description: Sign a zone, put its DS record at the registrar, and let miggiDNS roll the keys.
+---
+
+DNSSEC lets resolvers check that answers for your zone are genuine. miggiDNS signs a zone
+with two keys:
+
+| Key | Where it lives | What it signs |
+| --- | --- | --- |
+| **KSK** (key-signing key) | Only in the control plane | The DNSKEY, CDS and CDNSKEY records at the apex |
+| **ZSK** (zone-signing key) | Sent to the zone's nodes | Every other answer, signed on the node as it goes out |
+
+Private keys are stored encrypted with the control plane's `zone-keys.key`. Back that file up
+([Control plane](/miggidns/self-hosting/control-plane#files-to-back-up)).
+
+Denial of existence uses NSEC records with minimal answers ("black lies"), built on the node,
+so the zone cannot be walked.
+
+## Turn it on
+
+**1. Sign the zone.** In the dashboard under the zone's **DNSSEC** tab, or:
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/dnssec \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+The body is optional. `{"algorithm":15}` picks Ed25519; the default is `13`
+(ECDSA P-256 with SHA-256), which every validating resolver supports.
+
+The zone is signed right away. Its status is `pending-ds`: answers carry signatures, but
+resolvers do not check them yet.
+
+**2. Put the DS record at your registrar.** The answer lists it under `ds`:
+
+```json
+{
+  "enabled": true,
+  "status": "pending-ds",
+  "algorithm": 13,
+  "ds": ["33955 13 2 c5cbef47b35a8ca673b6bafbd9caebfd3cdc045e20fbd9bdc1fa03cd69e946fd"],
+  "keys": [ … ],
+  "parent": { "state": "", "checkedAt": null },
+  "nextZskRollover": "2027-02-25T09:59:02.58927Z"
+}
+```
+
+The four fields are key tag, algorithm, digest type (`2`, SHA-256) and digest. Most
+registrars ask for exactly these. Some want the DNSKEY instead: it is in `keys`, on the key
+with `"role":"ksk"`.
+
+Registrars that read CDS or CDNSKEY records (RFC 8078) pick the DS up on their own. The nodes
+publish both for signed zones.
+
+**3. Wait for the check.** The control plane asks the parent zone for the DS every 15 minutes
+while it matters, and every 12 hours once the zone is secure. To check now, after you entered
+the DS:
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/dnssec/check \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+When the parent has a matching DS, the status turns `secure`.
+
+## Status
+
+| `status` | Meaning |
+| --- | --- |
+| `unsigned` | DNSSEC is off |
+| `pending-ds` | Signed. The parent has no DS yet, or it was not checked yet |
+| `secure` | Signed, and the parent's DS matches the KSK. Resolvers validate the zone |
+| `ds-mismatch` | The parent has DS records, but none matches. **Validating resolvers fail the zone.** Fix the DS at the registrar |
+| `removing` | Being turned off. See below |
+
+`parent.state` is what the last lookup found: `absent`, `valid` or `mismatch`, and
+`parent.error` says why a lookup failed. The control plane finds the parent through the
+resolvers of `--dnssec-resolver`.
+
+## Key rollovers
+
+The ZSK is replaced every 90 days by pre-publication (RFC 7583): the new key is published in
+the DNSKEY set first, signs once that set has expired from caches, and the old key stays
+published until its signatures have expired from caches. Each step waits until every online
+node of the zone's pools has the change. `nextZskRollover` says when the next one starts.
+
+To replace the ZSK now, for example after a suspected leak:
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/dnssec/rollover \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+It runs like a scheduled rollover: the new key is published at once and signs a few hours
+later.
+
+The KSK is not rolled. That needs a new DS at the parent.
+
+The signatures over the apex DNSKEY set are made by the control plane, valid for 21 days, and
+renewed every 7 days. A node keeps valid signatures through a control plane outage of about
+two weeks.
+
+## Turn it off
+
+Removing DNSSEC in the wrong order makes the zone fail validation: as long as the parent has a
+DS, resolvers expect signatures. miggiDNS takes care of the order.
+
+```bash
+curl -s -X DELETE $API/accounts/$ACCOUNT/zones/example.com/dnssec \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+- If the parent has no DS and never had one, signing stops at once: `204`.
+- Otherwise the answer is `202` and the status `removing`. The zone stays signed and publishes
+  CDS and CDNSKEY delete records, which registrars that read them act on. Otherwise, remove
+  the DS at your registrar. Signing stops once the parent has been seen without a DS for as
+  long as the DS's TTL.
+
+`?force=true` stops signing at once, whatever the parent says. Use it only when you know no
+DS is left.
+
+Turning DNSSEC on again while it is `removing` calls the removal off. The zone keeps its keys,
+so the DS at the parent stays valid.
+
+## Routes
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET /accounts/{account}/zones/{zone}/dnssec` | `read` | State, keys and DS |
+| `POST /accounts/{account}/zones/{zone}/dnssec` | `write` | Sign the zone. Body optional: `{"algorithm":13}` or `15` |
+| `DELETE /accounts/{account}/zones/{zone}/dnssec` | `write` | Turn it off. `?force=true` at once |
+| `POST /accounts/{account}/zones/{zone}/dnssec/check` | `write` | Look up the parent's DS now |
+| `POST /accounts/{account}/zones/{zone}/dnssec/rollover` | `write` | Replace the ZSK now |

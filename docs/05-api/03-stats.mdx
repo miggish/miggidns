@@ -1,0 +1,75 @@
+---
+title: Stats
+description: Query counts, answer types and answer times per zone, account and node location.
+---
+
+Every node counts the queries it answers and reports them to the control plane once a minute.
+The control plane keeps them in two resolutions:
+
+| Steps | Kept | Has |
+| --- | --- | --- |
+| Minutes | 48 hours | Queries per zone, summed over all nodes |
+| Hours | 90 days | Queries per zone and node, so they can be split by node location |
+
+## Zone and account stats
+
+```bash
+curl -s "$API/accounts/$ACCOUNT/zones/example.com/stats" -H "Authorization: Bearer $TOKEN"
+curl -s "$API/accounts/$ACCOUNT/stats?from=1795000000&to=1795600000&step=3600" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+| Parameter | Default | |
+| --- | --- | --- |
+| `from` | 24 hours ago | Start, in Unix seconds |
+| `to` | now | End, exclusive |
+| `step` | a step that gives at most a few hundred points | Seconds per point, a multiple of 60. A multiple of 3600 reads the hour steps; anything else reads the minute steps, which only reach back 48 hours |
+
+At most 2000 points per answer. Times are rounded to the step.
+
+```json
+{
+  "from": 1795686900,
+  "to": 1795773600,
+  "step": 300,
+  "series": [
+    { "t": 1795773300, "queries": 6, "answered": 5, "nodata": 1, "nxdomain": 0,
+      "referral": 0, "servfail": 0, "other": 0, "bytesOut": 742,
+      "answerTime": { "count": 6, "p50": 3.1, "p90": 7.9, "p99": 12.4 } }
+  ],
+  "totals": {
+    "queries": 6, "answered": 5, "nodata": 1, "nxdomain": 0, "referral": 0,
+    "servfail": 0, "other": 0, "bytesOut": 742,
+    "tcp": 0, "dnssecOk": 0, "truncated": 0, "bytesIn": 312,
+    "qtypes": [{ "name": "A", "queries": 4 }, { "name": "NS", "queries": 2 }]
+  },
+  "locations": [{ "location": "Frankfurt", "queries": 6 }],
+  "zones": [{ "zone": "example.com", "queries": 6 }]
+}
+```
+
+| Field | |
+| --- | --- |
+| `series` | One point per step, only steps with queries |
+| `queries` | All queries |
+| `answered`, `nodata`, `nxdomain`, `referral`, `servfail`, `other` | Queries by result: data, name without that type, name that does not exist, delegation, failure, anything else |
+| `answerTime` | How long the nodes took to answer, in microseconds: count, median, 90th and 99th percentile |
+| `tcp`, `dnssecOk`, `truncated` | Queries over TCP, with the DO bit, and answers cut for UDP |
+| `bytesIn`, `bytesOut` | Bytes of the queries and the answers |
+| `qtypes` | Queries by record type, most asked first |
+| `locations` | Queries by node location, from the hour steps. `""` is a node without a location, or one that was deleted |
+| `zones` | Account stats only: queries per zone, busiest first |
+
+## Instance stats
+
+`GET /instance/stats` (instance admin) has every zone's queries together, plus each node's own
+counters: queries it refused because it does not serve the zone, malformed queries, dropped
+packets, forwarded updates, and the round-trip times to the control plane and to its TCP
+clients. Node counters only exist in minute steps, so they reach back 48 hours.
+
+## Usage
+
+`GET /instance/usage?from=2026-11-01&to=2026-11-30` (instance admin) gives, per account and
+UTC day, the most zones and the most own nodes the account had that day. Both days are
+included, and deleted accounts are in it too. This is what billing counts. Unlike the rest of
+the API, its fields are snake_case.

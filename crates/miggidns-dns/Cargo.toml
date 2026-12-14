@@ -1,0 +1,24 @@
+[package]
+name = "miggidns-dns"
+description = "DNS wire format and record data shared by the miggidns node and control plane"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lints.clippy]
+# Name is a 256-byte inline buffer on purpose, so that answering a query does
+# not allocate (see miggidns-node).
+large_enum_variant = "allow"
+result_large_err = "allow"
+
+[dependencies]
+base64.workspace = true
+ring.workspace = true
+
+[dev-dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

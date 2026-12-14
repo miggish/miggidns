@@ -1,0 +1,26 @@
+# docs.miggi.sh includes docs/ as a submodule of miggish/docs. A push to main
+# that changes docs/ tells that repository to move the submodule to the newest
+# commit and check that the site builds (deploying docs.miggi.sh is manual).
+# Needs the secret DOCS_DISPATCH_TOKEN: a fine-grained token for miggish/docs
+# with the permission Contents: read and write.
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**"]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Notify miggish/docs
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
+        run: |
+          gh api repos/miggish/docs/dispatches \
+            -f event_type=submodules \
+            -f "client_payload[repository]=$GITHUB_REPOSITORY" \
+            -f "client_payload[sha]=$GITHUB_SHA"

@@ -1,0 +1,14 @@
+/target
+
+# What running the programs in the repository leaves behind: the control
+# plane's CA and key encryption key, a node's identity, state and zones.
+pki/
+*.db
+*.db-shm
+*.db-wal
+*.db.lock
+state.json
+identity.pem
+ca.pem
+/node/
+/keys/

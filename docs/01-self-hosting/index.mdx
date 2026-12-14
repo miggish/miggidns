@@ -1,0 +1,132 @@
+---
+title: Self-hosting
+description: Run miggiDNS on your own machines, from one node to pools in several places.
+---
+
+miggiDNS is open source ([GitHub](https://github.com/miggish/miggidns), AGPL-3.0). A node runs in one of
+two modes:
+
+- **Standalone**: one node on its own, without a control plane. You manage its zones on the
+  machine with `miggidns zone` and `miggidns record`. Right for one or two nameservers you keep
+  by hand. See [Standalone node](/miggidns/self-hosting/standalone).
+- **Edge**: many nodes kept in sync by a control plane, with the HTTP API, accounts, pools,
+  DNSSEC key management and health checks. The rest of this page is about this mode.
+
+With a control plane, you run:
+
+| What | Where | Needs |
+| --- | --- | --- |
+| **Control plane** (`miggidns-cp`) | One machine | PostgreSQL. Port `8080` (HTTP API) for you and your scripts, port `50051` (gRPC over mTLS) for the nodes, and optionally a port for dynamic updates |
+| **Nodes** (`miggidns`) | As many machines as you like | Port `53`, UDP and TCP, open to the internet. Outbound access to the control plane's gRPC port |
+
+A node never accepts connections from the control plane. It dials out, so it can run behind
+NAT for testing. For real use it needs a public address, because resolvers query it on port 53.
+
+| Page | |
+| --- | --- |
+| [Standalone node](/miggidns/self-hosting/standalone) | One node without a control plane: zones and records from the command line, zone files, DNSSEC with key files |
+| [Control plane](/miggidns/self-hosting/control-plane) | Build and run the control plane, its flags, the first admin token, and what to back up |
+| [Nodes](/miggidns/self-hosting/nodes) | Register a node, its config file, run it as a service, and what it does when the control plane is away |
+| [Pools](/miggidns/self-hosting/pools) | Own pools and shared pools, which zones they serve, and how to run nameservers for many accounts |
+
+## Try it on one machine
+
+This runs a control plane and a node on one machine and serves a first zone. You need Rust
+(stable), `protoc` (the `protobuf-compiler` package), Docker for PostgreSQL, `curl`, `jq` and
+`dig`.
+
+<Callout type="note" title="Binaries">
+  Each [release](https://github.com/miggish/miggidns/releases) has static Linux binaries of
+  both programs for x86_64 and aarch64. This walkthrough builds them from the repository instead.
+</Callout>
+
+**1. Build** both programs in the repository:
+
+```bash
+cargo build --release --locked -p miggidns-cp -p miggidns-node
+# target/release/miggidns-cp  (control plane)
+# target/release/miggidns     (node)
+```
+
+**2. Start PostgreSQL** and the control plane. The control plane creates its tables on the
+first start and its node CA in `./pki`.
+
+```bash
+docker run -d --name miggidns-pg -p 127.0.0.1:15432:5432 \
+  -e POSTGRES_PASSWORD=dev postgres:18
+
+export DATABASE_DSN=postgres://postgres:dev@127.0.0.1:15432/postgres
+./target/release/miggidns-cp start --dns-update-listen 127.0.0.1:8053
+```
+
+The control plane stays in the foreground. Run the next steps in a second terminal, from the
+same directory.
+
+**3. Make an instance admin token.** It may do everything, so keep it safe. It is printed once.
+
+```bash
+export DATABASE_DSN=postgres://postgres:dev@127.0.0.1:15432/postgres
+export TOKEN=$(./target/release/miggidns-cp admin-token create --name setup)
+export API=http://localhost:8080
+```
+
+**4. Create an account, a zone and a record:**
+
+```bash
+ACCOUNT=$(curl -s -X POST $API/accounts -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"Example"}' | jq -r .id)
+
+curl -s -X POST $API/accounts/$ACCOUNT/zones -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"example.com"}'
+
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/records \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"www","type":"A","ttl":300,"data":"192.0.2.10"}'
+```
+
+The zone goes to the account's own pool. That pool has no nodes yet.
+
+**5. Make a setup key** for the account's pool. The answer has a join token that a node
+registers with:
+
+```bash
+JOIN=$(curl -s -X POST $API/accounts/$ACCOUNT/setup-keys -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"laptop","limit":1}' | jq -r .join_token)
+```
+
+**6. Register a node and start it.** It needs a config file; an empty one runs on the
+defaults. Port 53 needs root, so this one listens on `5300`:
+
+```bash
+mkdir -p node && cd node
+cat > miggidns.toml <<'EOF'
+listen = ["127.0.0.1:5300"]
+state = "state.json"
+db = "dns.db"
+update_forward = "127.0.0.1:8053"
+EOF
+
+../target/release/miggidns --config miggidns.toml register "$JOIN" --name ns1
+../target/release/miggidns --config miggidns.toml start
+```
+
+**7. Ask it:**
+
+```bash
+dig +short @127.0.0.1 -p 5300 www.example.com A
+# 192.0.2.10
+```
+
+Add or change a record through the API and ask again: the node has it within a second or two.
+
+From here:
+
+1. Run the control plane as a service with a real database
+   ([Control plane](/miggidns/self-hosting/control-plane)).
+2. Put nodes on servers with public addresses ([Nodes](/miggidns/self-hosting/nodes)), at
+   least two, and give them names such as `ns1.example.net` and `ns2.example.net`.
+3. Set those names as the pool's `nameservers`
+   ([Pools](/miggidns/self-hosting/pools#nameservers)). New zones then get an apex `NS`
+   record for each, and zones without apex `NS` records get them. The nodes build the SOA
+   themselves, but take the NS records from the zone (see [Records](/miggidns/records)).
+4. Point your domain's nameservers at the nodes at your registrar.

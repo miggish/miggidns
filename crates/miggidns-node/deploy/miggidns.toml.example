@@ -1,0 +1,110 @@
+# miggidns node configuration, /etc/miggidns/miggidns.toml (or --config PATH).
+# Every key is optional; the values shown are the defaults. An empty file
+# runs on the defaults. Check a file with `miggidns check`.
+#
+# Install it readable by the service user only:
+#   install -d -o root -g miggidns -m 0750 /etc/miggidns
+#   install -o root -g miggidns -m 0640 miggidns.toml /etc/miggidns/
+#
+# Relative paths start at the working directory (/var/lib/miggidns in the
+# systemd unit), not at this file.
+
+# What the node is:
+#   "edge"        zones come from the control plane: `miggidns register`,
+#                 zone sync and health checks. The zone and record commands
+#                 only read.
+#   "standalone"  no control plane: zones are managed on the node with
+#                 `miggidns zone` and `miggidns record`, which write the zone
+#                 database directly; a running node picks the changes up
+#                 within a second. No register, no zone sync, no health
+#                 checks. Give `db` and `keys` as absolute paths and run the
+#                 commands as the service user, so that they and the service
+#                 use the same files.
+# Start a standalone node on a new db, not on an edge node's: an edge db
+# keeps the control plane's DNSSEC signatures, which then expire, and its
+# last health states, which then never change.
+#mode = "edge"
+
+# Server name, reported as the EDNS NSID (RFC 5001) to clients that ask for
+# it (`dig +nsid`). Not sent to the control plane: it knows the node by its
+# certificate. Empty: no NSID.
+#id = ""
+
+# Addresses to serve DNS on, UDP and TCP. In production list the node's
+# public anycast addresses, one entry each, e.g.
+#   listen = ["192.0.2.53:53", "[2001:db8::53]:53"]
+# Every address must be one this host can bind (the start fails on one that
+# is not; `miggidns check` warns about one no interface has), and no two
+# entries may overlap. A wildcard ("0.0.0.0:53", "[::]:53" which serves IPv4 too, or ":53") binds every
+# address of the host and logs a warning: use it for development only, and
+# the default below is such a wildcard.
+# TCP limits are fixed, not set here: at most 4096 connections (or half the
+# open-file limit, if that is less), 32 per IPv4 address or IPv6 /64, each
+# open for at most 2 minutes and 1024 queries.
+#listen = ["0.0.0.0:53"]
+
+# Log level: debug, info, warn or error.
+#log_level = "info"
+
+# --- Control plane ----------------------------------------------------------
+
+# File holding the node id written by `miggidns register`; the node
+# certificate and CA live next to it.
+#state = "/var/lib/miggidns/state.json"
+
+# Control plane mTLS endpoint, https://host:port. Empty: the one the node
+# registered with (in the state file).
+#management_url = ""
+
+# Control plane DNS update address (host:port) to forward TSIG-signed
+# RFC 2136 updates to. Empty: updates answer NOTIMP. At most 8 updates are
+# forwarded at once, 2 from one IPv4 address or IPv6 /64; TSIGs the node can
+# tell are bad (malformed, an algorithm other than hmac-sha256/384/512, a key
+# the control plane answered BADKEY for in the last minute) are answered
+# here.
+#update_forward = ""
+
+# --- Health checks ----------------------------------------------------------
+
+# The node runs the health checks of failover and weighted records that the
+# control plane sends (HTTP(S) GET without following redirects, or a TCP
+# connect; at most 512 at once, or an eighth of the open-file limit) and
+# reports what it sees; answers follow the control plane's decision. A check whose target resolves to any address
+# that is not public (loopback, private, link-local, CGNAT, unique local,
+# multicast, documentation, ...) fails with "target not public". true lets
+# checks reach such addresses: for tests and development only, never on a
+# public node.
+#health_allow_private_targets = false
+
+# --- Zones ------------------------------------------------------------------
+
+# The zone database. On an edge node zone sync creates and fills it; on a
+# standalone node `miggidns start` or the first zone command creates it.
+#db = "dns.db"
+
+# Directory holding per-zone DNSSEC key files, the keys of a standalone
+# node's zones: one key per zone in BIND's <zone>.key and <zone>.private
+# (e.g. from `dnssec-keygen -a ECDSAP256SHA256 -f KSK <zone>`, renamed),
+# algorithm 13 (ECDSAP256SHA256) or 15 (ED25519). It signs the whole zone,
+# KSK and ZSK in one; its DS goes to the parent zone. A key added later is
+# picked up within a minute; a replaced or removed one at the next start.
+#keys = "./keys"
+
+# Sign zones that have key files in `keys`. Zones the control plane signs
+# (DNSSEC turned on through the API) are signed regardless.
+#dnssec = false
+
+# Primary nameserver named in every zone's SOA.
+#soa_mname = "ns1.miggidns.com."
+
+# SOA responsible mailbox, as an email address or in DNS form.
+#soa_rname = "dns.miggi.sh."
+
+# SOA MINIMUM for zones that store none: how long resolvers cache
+# NXDOMAIN/NODATA, in seconds.
+#negative_ttl = 300
+
+# Recursive resolvers (IP[:port]) for ALIAS targets outside the served
+# zones. Empty: the ones in /etc/resolv.conf. A failed lookup is remembered
+# for 5 seconds: queries for that target meanwhile get SERVFAIL at once.
+#alias_resolver = []

@@ -1,0 +1,98 @@
+---
+title: Health checks and failover
+description: Watch your servers from the nodes, answer only with the ones that are up, and split traffic by weight.
+---
+
+A **health check** probes a server on a schedule. Records that use a check are left out of
+the answer while it is unhealthy, so traffic fails over to the servers that are up. Records
+can also carry a **weight**, to share traffic between servers.
+
+## Create a check
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/health-checks -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"web-1","kind":"https","target":"https://203.0.113.10/health",
+       "expectStatus":200,"interval":30}'
+```
+
+| Field | |
+| --- | --- |
+| `name` | A label |
+| `kind` | `http`, `https` or `tcp` |
+| `target` | A URL for http and https, `host:port` for tcp. It must be a **public** address |
+| `expectStatus` | The status that counts as up. `0` (default): any 2xx or 3xx. Redirects are not followed |
+| `expectBody` | Text the body must contain (http and https) |
+| `interval` | Seconds between checks, 30 to 3600 (default 60) |
+| `timeout` | Seconds to wait (default 10) |
+| `threshold` | Equal results in a row before a node changes its view (default 3) |
+
+In the dashboard, use **Health checks**.
+
+<Callout type="note" title="On miggi: included checks">
+  On miggi, every account includes 5 health checks. Each check beyond that costs €0.50 net per month,
+  billed per day by the day's highest number of checks. Beyond the included 5, creating a check
+  needs billing set up: without it the API answers `402` (`billing_required`, or
+  `billing_paused` while an invoice is unpaid). When the paid contract ends,
+  the checks beyond the 5 oldest stop: they are kept but no longer run, and records that use one
+  are answered as if the check were not there. They run again once billing is set up again.
+  The API marks such a check `stopped: true` (its state stays empty); the dashboard and the CLI show it as stopped.
+  A self-hosted control plane has no billing: `--max-health-checks-per-account` limits the checks.
+</Callout>
+
+## Use a check on records
+
+A and AAAA records take a `weight` (0 to 1000) and a `healthCheck` (a check id):
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/records \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"www","type":"A","ttl":60,"data":"203.0.113.10","weight":100,"healthCheck":"<id>"}'
+```
+
+A check that records use cannot be deleted (`409`). In the miggi API the fields are
+`weight` and `health_check`; `health_check: ""` clears it.
+
+## How a check is decided
+
+1. **Every node** of the pools that serve your zones runs your checks and reports what it
+   sees, once `threshold` equal results came in a row. A check's view therefore reflects the
+   network from several places.
+2. The control plane decides by **majority** of the views reported in the last
+   `max(3 × interval, 90 s)`. A tie counts as healthy.
+3. The decision goes into the change log, so every node answers alike, also after a restart.
+   Each change of state is an [audit entry](/miggidns/audit-log-webhooks) (source `health`)
+   and a `health.state` webhook event.
+
+The check shows its **state**: healthy or not, when it changed, and how many nodes see it up
+and down. `GET …/health-checks/{id}` also lists each node's view.
+
+## What the nodes answer
+
+- Records with an unhealthy check are **left out** of the answer.
+- If **every** record of a set is unhealthy, all of them are answered again: the zone **fails
+  open**, because an answer with a wrong server is better than none.
+- A set with weights answers **one** record, picked at random by weight. A weight of `0` is
+  used only when no candidate has a weight.
+- Such a set is answered with a TTL of at most **60 seconds**, whatever the record's TTL, so
+  that resolvers pick up a change quickly.
+
+<Callout type="note" title="Zone files">
+  Zone files cannot hold weights or checks. See [Import and export](/miggidns/import-export).
+</Callout>
+
+## Routes
+
+`GET, POST /accounts/{a}/health-checks` and `GET, PATCH, DELETE /accounts/{a}/health-checks/{id}`
+(scopes `read` and `write`). The miggi API has `/v1/health-checks` with `zones:read` and
+`zones:write`, snake_case fields (`expect_status`, `expect_body`) and a zone-limited token
+can read but not change checks.
+
+With the `miggi` CLI:
+
+```bash
+miggi checks create web-1 --kind https --target https://203.0.113.10/health --expect-status 200 --interval 30
+miggi checks list
+miggi checks show <id>                       # state and each node's view
+miggi records add example.com www A 203.0.113.10 --ttl 60 --weight 100 --check <id>
+miggi records update example.com <record id> --check ""   # remove the check
+```

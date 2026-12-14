@@ -1,0 +1,27 @@
+[package]
+name = "miggidns-e2e"
+description = "End-to-end tests of the miggidns control plane and node from the outside: binaries, HTTP, gRPC and DNS"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+hickory-proto = { workspace = true, features = ["std", "dnssec-ring"] }
+serde_json.workspace = true
+miggidns-api = { workspace = true, features = ["client"] }
+libc.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "io-util", "process"] }
+tokio-postgres = { workspace = true, features = ["runtime"] }
+
+[dev-dependencies]
+base64.workspace = true
+rcgen = { workspace = true, features = ["ring", "pem", "x509-parser"] }
+ring.workspace = true
+rusqlite = { workspace = true, features = ["bundled"] }
+time.workspace = true
+x509-parser.workspace = true

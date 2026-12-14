@@ -1,0 +1,67 @@
+[Unit]
+Description=miggidns authoritative DNS server
+Wants=network-online.target
+After=network-online.target
+
+# Runs as the unprivileged system user miggidns, which owns /var/lib/miggidns:
+# the zone database, the node certificate and the DNSSEC keys. Create it once:
+#   useradd --system --user-group --home-dir /var/lib/miggidns --no-create-home --shell /usr/sbin/nologin miggidns
+# and register a node as that user, so the files are its own:
+#   runuser -u miggidns -- miggidns register <join-token>
+# A standalone node (mode = "standalone") is not registered: run its zone and
+# record commands as that user, e.g.
+#   runuser -u miggidns -- miggidns zone add example.com --ns ns1.example.com
+# Settings live in /etc/miggidns/miggidns.toml (see miggidns.toml.example),
+# root:miggidns 0640; `miggidns check` validates it.
+[Service]
+Type=simple
+User=miggidns
+Group=miggidns
+StateDirectory=miggidns
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/miggidns
+# MIGGIDNS_THREADS=<n> here sets the number of threads serving DNS (default:
+# one per core).
+EnvironmentFile=-/etc/default/miggidns
+ExecStart=/usr/local/bin/miggidns start
+Restart=always
+RestartSec=2
+# Open files: every TCP client holds one. The node keeps TCP connections to
+# at most half this limit (and 4096, 32 per IPv4 address or IPv6 /64), so
+# that UDP, the database, sync and update forwards always have theirs. The
+# default soft limit of 1024 ran out under a connection flood.
+LimitNOFILE=65536
+
+# Port 53 is the only privilege it needs. No PrivateUsers: a capability held
+# inside a user namespace cannot bind the host's ports.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# The server parses untrusted packets from the internet; whatever goes wrong
+# in it, it can write nowhere but its state directory.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

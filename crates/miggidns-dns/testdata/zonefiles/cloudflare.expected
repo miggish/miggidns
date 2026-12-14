@@ -1,0 +1,19 @@
+soa	L26	3600	ada.ns.cloudflare.com.example.com. dns.cloudflare.com.example.com. 2048473928 10000 2400 604800 3600
+L29	@	86400	NS	ada.ns.cloudflare.com.
+L30	@	86400	NS	bob.ns.cloudflare.com.
+L33	@	1	A	192.0.2.10
+L34	mail	1	A	192.0.2.25
+L35	www	1	A	192.0.2.10
+L38	@	1	AAAA	2001:db8::10
+L41	@	1	CAA	0 issue "letsencrypt.org"
+L42	@	1	CAA	0 iodef "mailto:security@example.com"
+L45	blog	1	CNAME	example.ghost.io.
+L46	shop	300	CNAME	shops.myshopify.com.
+L49	@	1	MX	10 mail.example.com.
+L50	@	1	MX	20 mx2.mailhost.example.net.
+L53	_sip._tcp	1	SRV	10 60 5060 sip.example.com.
+L54	_imaps._tcp	3600	SRV	0 1 993 mail.example.com.
+L57	@	1	TXT	v=spf1 include:_spf.mx.cloudflare.net mx ~all
+L58	_dmarc	1	TXT	v=DMARC1; p=quarantine; rua=mailto:dmarc@example.com
+L59	google._domainkey	1	TXT	v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx2yqv3oE8Qn1m0kFz0V1d7kH5u2Jc5ZcR6KqTnV7oZ0y5q7J0Rk0n4b5o1mXhC3wT2lQx8oWvYk5f4d9sJ0e2R3mZ1kQ0b9yQ6tL8vN2cX4hJ7pW5sD3fG1aK0eT9uI8oP6rY2wE4qA7zS5xC3vB1nM0lK9jH8gF6dD4sA2
+warning	line 26: "example.com" already ends in example.com: taken as example.com., not example.com.example.com.

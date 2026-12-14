@@ -1,0 +1,143 @@
+---
+title: Records
+description: The record types miggiDNS serves, how to write their names and data, and the rules a zone follows.
+---
+
+A record has a **name**, a **type**, a **TTL** and its **data**:
+
+```json
+{ "name": "www", "type": "A", "ttl": 300, "data": "192.0.2.10" }
+```
+
+The control plane checks every record the way the nodes will serve it. A record a node could
+not serve is refused with `400`, and a record that clashes with another one in the zone with
+`409`. The message says what is wrong, for example
+`MX data: host "mail" is a single label; write the full name, e.g. mail.example.com`.
+
+## Zones
+
+A zone name is a domain with at least two labels, such as `example.com`. It is stored in lower
+case without the trailing dot, and routes take it in any spelling (`Example.COM.` finds
+`example.com`). Zone names are unique within an account.
+
+The nodes build each zone's **SOA** themselves. Its serial is the date as `YYYYMMDDnn`: every
+change to the zone raises it, to today's date with `00` or by one. The SOA's primary
+nameserver and mailbox come from the node's config (`soa_mname`, `soa_rname`).
+
+The **NS records** at the apex come from the zone. A new zone gets one for each of its
+[nameservers](/miggidns/nameservers), created with the zone. They are locked
+unless the zone has [Multi-provider DNS](/miggidns/nameservers#multi-provider-dns) on; extra apex `NS` records
+are always free:
+
+```json
+{ "name": "@", "type": "NS", "ttl": 86400, "data": "ns1.example.net." }
+```
+
+## Names
+
+| You write | Means |
+| --- | --- |
+| `@` | The zone apex, `example.com` |
+| `www` | `www.example.com` |
+| `www.example.com.` | The same, fully qualified with the trailing dot |
+| `*` or `*.shop` | A wildcard. It answers for names that do not exist, as in RFC 4592 |
+| `_dmarc`, `_443._tcp` | Underscore labels for TXT, SRV and TLSA records |
+
+The name is required: an empty name is a `400`, so that a client that forgets it does not
+write to the apex by accident. `www.example.com` without the trailing dot is refused, because
+it would mean `www.example.com.example.com`. Write `www` or `www.example.com.`.
+
+Names are stored in lower case and relative to the zone: `WWW`, `www` and `www.example.com.`
+are the same name.
+
+## TTL
+
+In seconds. `0` or no TTL means the default, `3600`. The largest is `2147483647`.
+
+## Types
+
+| Type | Data | Example |
+| --- | --- | --- |
+| `A` | IPv4 address | `192.0.2.10` |
+| `AAAA` | IPv6 address | `2001:db8::10` |
+| `ALIAS` | Host name. See [ALIAS](#alias) | `lb.example.net.` |
+| `CAA` | `<flags> <tag> "<value>"`. Flags `0` or `128` | `0 issue "letsencrypt.org"` |
+| `CNAME` | Host name | `www.example.net.` |
+| `HTTPS` | `<priority> <target> [params]`. Priority `0` takes no params | `1 . alpn=h2,h3` |
+| `MX` | `<preference> <host>` | `10 mail.example.com.` |
+| `NS` | Host name | `ns1.example.net.` |
+| `PTR` | Host name | `host.example.com.` |
+| `SRV` | `<priority> <weight> <port> <target>`. Target `.` means no service | `10 5 5060 sip.example.com.` |
+| `SSHFP` | `<algorithm> <type> <fingerprint hex>`. Type `1` needs 20 bytes, `2` needs 32 | `4 2 123456789abcdef6…` |
+| `SVCB` | Like `HTTPS` | `1 svc.example.net. port=8443` |
+| `TLSA` | `<usage> <selector> <matching> <hex>`. Matching `1` needs 32 bytes, `2` needs 64 | `3 1 1 0d6fce3367…` |
+| `TXT` | Text. See [TXT](#txt) | `v=spf1 -all` |
+
+SOA, DNSKEY, RRSIG and NSEC records are built by the nodes and cannot be added.
+
+<Callout type="warning" title="Host names are always fully qualified">
+  In a zone file, `mail` in an MX record means `mail.example.com`. In miggiDNS, a host name
+  in the data is always taken as fully qualified, with or without the trailing dot. A single
+  label such as `mail` is refused, and so is an IP address where a name belongs.
+</Callout>
+
+### TXT
+
+Text without quotes is one string: `v=spf1 include:_spf.example.net -all`. Text longer than
+255 bytes, such as a DKIM key, is split into 255-byte strings on the wire, which is what
+resolvers expect.
+
+For several strings, quote each one: `"first part" "second part"`. Escapes such as `\"` and
+`\059` work as in zone files.
+
+### ALIAS
+
+An `ALIAS` makes a name answer with the A and AAAA records of another name. It works like a
+CNAME, but at the zone apex too, where a CNAME is not allowed:
+
+```json
+{ "name": "@", "type": "ALIAS", "data": "lb.example.net." }
+```
+
+A query for `example.com A` gets the addresses of `lb.example.net`, under the name
+`example.com`. The ALIAS itself never appears in an answer. Other types at the name (MX, TXT
+and so on) answer as usual.
+
+The node looks the target up when a query comes in. A target in a zone the node serves comes
+from its own data. Any other target goes to a recursive resolver (`alias_resolver` in the node
+config, else `/etc/resolv.conf`), and the answer is cached for its TTL, at most an hour. If no
+resolver answers, the query gets `SERVFAIL`.
+
+## Rules
+
+| Rule | Status |
+| --- | --- |
+| A CNAME must be the only record at its name | `409` |
+| No CNAME at the apex. Use an ALIAS | `400` |
+| One CNAME or ALIAS per name | `409` |
+| No A or AAAA next to an ALIAS: the ALIAS provides them | `409` |
+| A CNAME or ALIAS cannot point at its own name | `400` |
+| The same record twice | `409` |
+| A name outside the zone | `400` |
+
+Give records with the same name and type the same TTL: resolvers cache them as one set.
+
+## Delegations
+
+NS records below the apex delegate that name to other nameservers:
+
+```json
+{ "name": "dev", "type": "NS", "data": "ns1.dev-dns.example.net." }
+```
+
+Queries for `dev.example.com` and below get a referral. If a nameserver's name is inside the
+zone (`ns1.dev.example.com`), add its A or AAAA record too. The node sends it along as glue.
+
+A zone of the same account that is served by the same node, such as `dev.example.com` next to
+`example.com`, answers on its own. Records of the parent below that name are hidden behind it.
+
+## Change records
+
+Through the [API](/miggidns/api/zones-and-records), through
+[dynamic updates](/miggidns/dynamic-updates), or in the dashboard. All three follow these
+rules, and each change reaches the nodes within seconds.

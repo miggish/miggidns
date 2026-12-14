@@ -1,0 +1,139 @@
+---
+title: Zones and records
+description: Create zones and change their records over the miggiDNS API.
+---
+
+Reading needs a token with scope `read`, changing one with `write`. What a valid record looks
+like is on [Records](/miggidns/records). The examples use:
+
+```bash
+API=https://cp.example.com
+TOKEN=miggidns_…           # scope write
+ACCOUNT=dc4l8h6s8t492lc45b50
+```
+
+## Zones
+
+### Create a zone
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/zones -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"example.com"}'
+```
+
+`201`:
+
+```json
+{
+  "id": "dc4l8h6s8t492lc45b60",
+  "name": "example.com",
+  "serial": 2026112700,
+  "dnssecAlgorithm": 0,
+  "createdAt": "2026-11-27T09:58:28.993663Z",
+  "updatedAt": "2026-11-27T09:58:28.993663Z"
+}
+```
+
+The name is stored in lower case without the trailing dot. The zone starts empty and is
+published to the account's own pool and the instance's default pool
+([Pools](/miggidns/self-hosting/pools#where-a-new-zone-goes)).
+
+| Status | Message |
+| --- | --- |
+| `400` | `zone name "localhost": want a domain such as example.com` |
+| `409` | `Zone example.com already exists` |
+| `409` | `Zone example.com is already served by another account in a shared pool` |
+
+The zone starts with one apex `NS` record for each nameserver of its pools. See
+[Nameservers](/miggidns/nameservers).
+
+`serial` is the SOA serial; every change to the records raises it. `dnssecAlgorithm` is `13`
+or `15` for a signed zone, `0` for an unsigned one.
+
+### List, get and delete
+
+```bash
+curl -s $API/accounts/$ACCOUNT/zones -H "Authorization: Bearer $TOKEN"
+curl -s $API/accounts/$ACCOUNT/zones/example.com -H "Authorization: Bearer $TOKEN"
+curl -s -X DELETE $API/accounts/$ACCOUNT/zones/example.com -H "Authorization: Bearer $TOKEN"
+```
+
+Deleting a zone deletes its records and DNSSEC keys. The nodes stop answering for it, with
+`REFUSED`. If the domain is still delegated to your nameservers, remove the delegation at the
+registrar first.
+
+## Records
+
+### List
+
+```bash
+curl -s $API/accounts/$ACCOUNT/zones/example.com/records -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+[
+  {
+    "id": "dc4l8hes8t492lc45b6g",
+    "name": "www",
+    "type": "A",
+    "ttl": 300,
+    "data": "192.0.2.10",
+    "createdAt": "2026-11-27T09:58:29.019605Z",
+    "updatedAt": "2026-11-27T09:58:29.019605Z"
+  }
+]
+```
+
+`name` is relative to the zone, `@` for the apex, in lower case.
+
+### Create
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/records \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"@","type":"MX","ttl":3600,"data":"10 mail.example.com."}'
+```
+
+| Field | Required | |
+| --- | --- | --- |
+| `name` | yes | `@` for the apex, `www`, `*.shop`, or a name with a trailing dot |
+| `type` | yes | Upper case: `A`, `AAAA`, `ALIAS`, `CAA`, `CNAME`, `HTTPS`, `MX`, `NS`, `PTR`, `SRV`, `SSHFP`, `SVCB`, `TLSA` or `TXT` |
+| `ttl` | no | Seconds. `0` or left out: `3600` |
+| `data` | yes | Presentation format, as on [Records](/miggidns/records#types) |
+
+`201` with the record. Errors:
+
+```json
+{ "error": { "message": "name is required; use \"@\" for the zone apex", "status": 400 } }
+{ "error": { "message": "invalid record type", "status": 400 } }
+{ "error": { "message": "the zone apex has an ALIAS, which provides its A and AAAA records", "status": 409 } }
+```
+
+### Get, change and delete
+
+```bash
+R=$API/accounts/$ACCOUNT/zones/example.com/records/dc4l8hes8t492lc45b6g
+
+curl -s $R -H "Authorization: Bearer $TOKEN"
+
+# Change only the fields you send
+curl -s -X PATCH $R -H "Authorization: Bearer $TOKEN" -d '{"data":"192.0.2.11","ttl":60}'
+
+curl -s -X DELETE $R -H "Authorization: Bearer $TOKEN"
+```
+
+`PATCH` takes `name`, `type`, `ttl` and `data`, each optional, and answers with the record as
+stored now. The changed record goes through the same checks as a new one. A record id of
+another zone or account is `404 Record not found`.
+
+## How fast changes arrive
+
+Every change raises the zone's serial and goes into the change logs of the pools the zone is
+active in. Nodes with an open stream apply it within a second or two. To see whether they
+have, compare the pool's `logSeq` with each node's `syncedSeq`
+([Pools](/miggidns/self-hosting/pools#pool-health)), or ask a node for the SOA:
+
+```bash
+dig +short @ns1.example.net example.com SOA
+# ns1.example.net. hostmaster.example.net. 2026112703 86400 7200 1209600 300
+```

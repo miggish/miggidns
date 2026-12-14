@@ -1,0 +1,19 @@
+soa	L4	3600	hydrogen.ns.hetzner.com. dns.hetzner.com. 2026112801 86400 10800 3600000 3600
+L6	@	86400	NS	helium.ns.hetzner.de.
+L7	@	86400	NS	hydrogen.ns.hetzner.com.
+L8	@	86400	NS	oxygen.ns.hetzner.com.
+L10	@	86400	MX	10 mail.example.com.
+L11	@	86400	MX	20 mail.backup.example.net.
+L13	@	86400	A	203.0.113.7
+L14	mail	86400	A	203.0.113.25
+L15	www	3600	A	203.0.113.7
+L16	*.dev	300	A	203.0.113.8
+L18	@	86400	AAAA	2001:db8:1::7
+L19	mail	86400	AAAA	2001:db8:1::25
+L21	ftp	86400	CNAME	www.example.com.
+L22	autoconfig	86400	CNAME	mail.example.com.
+L24	@	86400	TXT	v=spf1 mx a -all
+L25	_dmarc	86400	TXT	v=DMARC1; p=reject
+L27	_submission._tcp	86400	SRV	0 1 587 mail.example.com.
+L29	@	86400	CAA	0 issue "letsencrypt.org"
+L31	_25._tcp.mail	86400	TLSA	3 1 1 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1

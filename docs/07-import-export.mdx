@@ -1,0 +1,114 @@
+---
+title: Import and export
+description: Move a zone in or out as a BIND zone file, with a diff before anything is written.
+---
+
+A zone can be exported as a standard **BIND zone file** and imported from one. Use it to move
+a zone from another provider, to back one up, or to edit many records in a text editor.
+
+## Export
+
+```bash
+curl -s $API/accounts/$ACCOUNT/zones/example.com/export \
+  -H "Authorization: Bearer $TOKEN" > example.com.zone
+```
+
+The answer is `text/dns`. The SOA carries the zone's serial and the nodes' default names and
+timers. `ALIAS` records are written as `ALIAS`: only miggiDNS and PowerDNS load them, other
+servers will refuse the line.
+
+Zone files cannot hold [weights or health checks](/miggidns/health-checks). An export notes
+the record sets that have them in a comment, and an import keeps them on records that stay.
+
+In the dashboard, use **Export** on the zone page.
+
+## Import
+
+```bash
+# the file as the body, a dry run first
+curl -s -X POST "$API/accounts/$ACCOUNT/zones/example.com/import?mode=merge&dryRun=true" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: text/dns" \
+  --data-binary @example.com.zone
+
+# or as JSON
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/import \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"zone": "<the file>", "mode": "replace", "dryRun": false}'
+```
+
+The answer is the diff:
+
+```json
+{
+  "added": [ … ],
+  "changed": [ … ],
+  "removed": [ … ],
+  "unchanged": [ … ],
+  "warnings": [ { "line": 4, "message": "…" } ],
+  "dryRun": true
+}
+```
+
+A **dry run** writes nothing and returns the same diff. A real import is one transaction: all
+of it applies or none of it, with one serial bump and one entry in the
+[audit log](/miggidns/audit-log-webhooks). In the dashboard, **Import** on the zone page shows
+this diff and asks you to confirm before it applies anything.
+
+### Merge or replace
+
+| Mode | What happens |
+| --- | --- |
+| `merge` (default) | Every record set in the file replaces ours. Record sets not in the file stay |
+| `replace` | As merge, and record sets not in the file are removed too |
+
+A record set is all records with one name and type. If `www A` has two records here and one
+in the file, merge leaves the file's one.
+
+### What is skipped or changed
+
+| In the file | Result |
+| --- | --- |
+| Apex `SOA` and `NS` | Skipped. The nodes build the SOA and the apex NS belongs to the zone. A warning each |
+| DNSSEC records (`DNSKEY`, `RRSIG`, `NSEC`, `NSEC3`, `NSEC3PARAM`, `CDS`, `CDNSKEY`) | Skipped, with a warning each. Turn on [DNSSEC](/miggidns/dnssec) here instead |
+| TTL `1` (Cloudflare's "auto") | Becomes `3600` |
+| Any other type (`DS`, `NAPTR`, `URI`, `LOC`, `TYPE<n>`) | Not served by miggiDNS yet: an error |
+| `$INCLUDE`, `$GENERATE` | Refused |
+
+`$ORIGIN` and `$TTL` work, and names may be relative to the origin as in any zone file. Names
+and data follow the [record rules](/miggidns/records): a host name such as `mail` in an MX
+record is relative to `$ORIGIN` in a zone file, as usual.
+
+Parse and check errors come back all at once, each with its line number, so you can fix the
+file in one pass. A file must also fit the limits:
+
+| Limit | |
+| --- | --- |
+| File | 4 MiB, request body 8 MiB |
+| Records per zone | 10,000. An import that would go beyond it is refused |
+
+<Callout type="note" title="Secondary zones">
+  A [secondary zone](/miggidns/secondary-dns) is read-only. An import into it answers `409`.
+</Callout>
+
+## Through the miggi API and CLI
+
+The miggi API takes API tokens: `GET /v1/zones/{zone}/export` needs the scope `zones:read`,
+`POST /v1/zones/{zone}/import` needs `records:write` (a dry run too). Fields are snake_case
+there (`dry_run`), and the file can be the body (`text/dns`) with `?mode=&dry_run=`.
+
+```bash
+curl -s -X POST "https://api.miggi.sh/v1/zones/example.com/import?mode=merge&dry_run=true" \
+  -H "Authorization: Bearer $MIGGI_TOKEN" -H "Content-Type: text/dns" \
+  --data-binary @example.com.zone
+```
+
+With the `miggi` CLI:
+
+```bash
+miggi zones export example.com -o example.com.zone
+miggi zones import example.com example.com.zone --dry-run   # prints the diff and warnings
+miggi zones import example.com example.com.zone --mode replace
+```
+
+`-` as the file reads stdin. A refused file prints each error with its line, writes nothing
+and exits `1`.

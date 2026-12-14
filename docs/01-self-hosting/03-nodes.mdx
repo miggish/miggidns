@@ -1,0 +1,193 @@
+---
+title: Nodes
+description: Register a miggiDNS node with a join token, configure it and run it as a service.
+---
+
+A node (`miggidns`) answers DNS queries on port 53, over UDP and TCP. It serves the zones of
+the pool it joined and keeps them in a local SQLite database. It dials out to the control
+plane over gRPC with mutual TLS and holds a stream open, so changes arrive within seconds.
+
+## Install
+
+Each [release](https://github.com/miggish/miggidns/releases) has static binaries for x86_64 and
+aarch64 Linux (`miggidns-x86_64-linux-musl`, `miggidns-aarch64-linux-musl`), with the systemd unit,
+an example config and `SHA256SUMS`. They run on any Linux, whatever its glibc. To build a static
+binary from the repository instead:
+
+```bash
+rustup target add x86_64-unknown-linux-musl   # needs musl-gcc as well
+just node
+# target/x86_64-unknown-linux-musl/release/miggidns
+```
+
+Without `just` or musl, `cargo build --release --locked -p miggidns-node` builds
+`target/release/miggidns` for the machine you build on.
+
+On the server, create the user the node runs as and copy the binary:
+
+```bash
+useradd --system --user-group --home-dir /var/lib/miggidns --no-create-home \
+  --shell /usr/sbin/nologin miggidns
+install -d -o miggidns -g miggidns -m 0700 /var/lib/miggidns
+install -m 0755 miggidns-x86_64-linux-musl /usr/local/bin/miggidns   # or the binary you built
+```
+
+## Register
+
+A node registers once, with a **join token**. The token starts with `mgd1_` and carries the
+control plane's gRPC URL, the SHA-256 of its CA and a setup key. Make one with a setup key:
+
+- for the account's own pool: `POST /accounts/{account}/setup-keys` (scope `write`), or
+  **Setup keys** in the dashboard
+- for a shared pool: `POST /instance/pools/{pool}/setup-keys` (instance admin)
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/setup-keys -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"ns1","expires":3600,"limit":1}'
+# {"setup_key":"128358a0-…","join_token":"mgd1_eyJ1cmwiOi…"}
+```
+
+`expires` is in seconds (0: one day) and `limit` is how many nodes may use the key (0: any
+number). Both values are shown only in this answer.
+
+Register as the service user, so the files belong to it:
+
+```bash
+cd /var/lib/miggidns
+runuser -u miggidns -- miggidns register "mgd1_eyJ1cmwiOi…" --name ns1
+```
+
+| Option | What it does |
+| --- | --- |
+| `<join-token>` | The join token |
+| `--name` | The node's name in the control plane. Default: the hostname |
+| `--force` | Register again although the state file already holds a node id |
+| `--setup-key` | A join token or a bare setup key, instead of the argument |
+| `--ca-fingerprint`, `--management-url` | With a bare setup key: the CA's SHA-256 and the control plane's gRPC URL |
+
+The node makes a key pair, gets a certificate for it (90 days, renewed on its own) and writes
+three files next to the state file: `state.json` (the node id and control plane URL),
+`identity.pem` (certificate and key) and `ca.pem`. It checks the control plane's
+certificate against the fingerprint in the token, so a join token cannot be redirected to
+another server.
+
+## Configure
+
+The node reads `/etc/miggidns/miggidns.toml`, or the file `--config` names. Every key is
+optional, and an empty file runs on the defaults. Install it readable by the service user only:
+
+```bash
+install -d -o root -g miggidns -m 0750 /etc/miggidns
+install -o root -g miggidns -m 0640 miggidns.toml /etc/miggidns/
+```
+
+```toml title="/etc/miggidns/miggidns.toml"
+id = "ns1.example.net"
+listen = ["[::]:53"]
+soa_mname = "ns1.example.net."
+soa_rname = "hostmaster@example.net"
+update_forward = "cp.example.com:8053"
+```
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `mode` | `edge` | `edge`: zones come from the control plane. `standalone`: no control plane, zones are managed on the node (see [Standalone node](/miggidns/self-hosting/standalone)) |
+| `id` | empty | Server name sent as the EDNS NSID to clients that ask (`dig +nsid`). Empty: no NSID |
+| `listen` | `["0.0.0.0:53"]` | Addresses to serve on, UDP and TCP. `[::]:53` serves IPv4 too |
+| `log_level` | `info` | `debug`, `info`, `warn` or `error` |
+| `state` | `/var/lib/miggidns/state.json` | The state file `register` writes. The certificate and CA are next to it |
+| `management_url` | from the state file | The control plane's gRPC URL, `https://host:port`, if it moved since the node registered |
+| `update_forward` | empty | The control plane's update listener (`host:port`). Signed RFC 2136 updates go there. Empty: updates answer `NOTIMP` |
+| `db` | `dns.db` | The zone database. Created on start, filled by the sync |
+| `soa_mname` | `ns1.miggidns.com.` | The primary nameserver named in every zone's SOA. **Set it** to your own |
+| `soa_rname` | `dns.miggi.sh.` | The SOA mailbox, as an email address or in DNS form. **Set it** to your own |
+| `negative_ttl` | `300` | How long resolvers cache NXDOMAIN and NODATA, in seconds (the SOA MINIMUM) |
+| `alias_resolver` | `/etc/resolv.conf` | Recursive resolvers (`IP[:port]`) for [ALIAS](/miggidns/records#alias) targets outside the served zones |
+| `keys`, `dnssec` | `./keys`, `false` | BIND key files for zones the control plane does not sign, such as a [standalone node](/miggidns/self-hosting/standalone#dnssec)'s. Zones signed by the control plane need neither |
+
+Relative paths start at the working directory, not at the config file.
+`miggidns check` reads the file and reports what is wrong without starting:
+
+```bash
+miggidns check
+# /etc/miggidns/miggidns.toml: OK, mode edge, id "ns1.example.net", listen [::]:53, db dns.db, dnssec key files off
+```
+
+## Run it as a service
+
+The repository has a hardened unit in `crates/miggidns-node/deploy/miggidns.service`. It runs
+the node as `miggidns` with `/var/lib/miggidns` as its state and working directory, and
+grants only `CAP_NET_BIND_SERVICE` for port 53.
+
+```bash
+install -m 0644 miggidns.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now miggidns
+journalctl -u miggidns -f
+```
+
+A healthy start logs `Listening`, `Connecting to management` and then
+`Applied snapshot … zones=… records=…`. Check it from outside:
+
+```bash
+dig @ns1.example.net example.com SOA +norec
+```
+
+### Firewall
+
+| Port | Direction |
+| --- | --- |
+| `53/udp`, `53/tcp` | In, from anywhere |
+| The control plane's gRPC port (`50051/tcp`) | Out |
+| The control plane's update port | Out, if `update_forward` is set |
+| `53/udp`, `53/tcp` to resolvers | Out, for ALIAS targets outside your zones |
+
+### Several cores
+
+The node starts one thread per core, each with its own sockets, and the kernel spreads
+queries over them. `MIGGIDNS_THREADS` sets another number.
+
+## While the control plane is away
+
+The node answers from its local database the whole time. It reconnects with a backoff that
+is spread over time, so that many nodes do not all come back at once. It sends a heartbeat
+every 10 seconds; the control plane counts a node as online when it has seen it within the
+last minute.
+
+| Offline for | On reconnect |
+| --- | --- |
+| Up to 7 days | It gets the changes it missed |
+| Longer | It gets a snapshot of all its zones |
+
+When at least 10 of the zones the node has had for an hour or more go within an hour, and that
+is more than half of them, the node holds further removals back: it keeps serving those zones
+for six hours, then removes them. This guards against an empty or wrong control plane wiping a
+node. If the removal is meant, start the node once with
+`miggidns start --allow-zone-drop`.
+
+## What a node answers
+
+- Zones of its pool, with the answer flag `aa`. Names outside them get `REFUSED`.
+- No recursion. Zone transfers (`AXFR`, `IXFR`) only over TCP, to the addresses a zone allows
+  ([Secondary DNS](/miggidns/secondary-dns)); everyone else gets `REFUSED`.
+- Answers over UDP are at most 1232 bytes. Larger ones are truncated, and the client retries
+  over TCP.
+- DNS cookies (RFC 7873) and NSID (RFC 5001).
+- DNSSEC signatures for signed zones, made on the node with the zone's ZSK. See
+  [DNSSEC](/miggidns/dnssec).
+
+## Remove a node
+
+`DELETE /accounts/{account}/nodes/{node}` (or `/instance/pools/{pool}/nodes/{node}`) revokes
+the node: its certificate is refused from the next call on, and its open stream ends at once.
+The node keeps answering from its database until you stop it. To bring it back, register it
+again with a new join token and `--force`.
+
+## Location
+
+Each node can have a location, such as `Frankfurt`. Query stats are split by it:
+
+```bash
+curl -X PATCH $API/accounts/$ACCOUNT/nodes/$NODE -H "Authorization: Bearer $TOKEN" \
+  -d '{"location":"Frankfurt"}'
+```

@@ -1,0 +1,129 @@
+---
+title: Nodes and pools
+description: Setup keys, nodes and pools over the miggiDNS API.
+---
+
+How nodes and pools fit together is on [Pools](/miggidns/self-hosting/pools) and
+[Nodes](/miggidns/self-hosting/nodes). This page lists the account's routes. Shared pools
+have their own routes for instance admins:
+[Instance routes](/miggidns/self-hosting/pools#instance-routes).
+
+## Setup keys
+
+A setup key lets nodes join the account's own pool.
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/setup-keys -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"ns1 and ns2","expires":86400,"limit":2}'
+```
+
+| Field | |
+| --- | --- |
+| `name` | What it is for |
+| `expires` | Seconds until it stops working. `0`: one day |
+| `limit` | How many nodes may register with it. `0`: any number |
+
+`201`, and the only time the key and its join token are shown:
+
+```json
+{ "setup_key": "128358a0-f74d-45d6-b…", "join_token": "mgd1_eyJ1cmwiOi…" }
+```
+
+`miggidns register` takes the join token. Lists show each key with its first eight characters
+and how often it was used:
+
+```json
+{
+  "id": "…",
+  "key": "128358a0",
+  "name": "ns1 and ns2",
+  "expiresAt": "2026-11-28T10:00:00Z",
+  "limit": 2,
+  "usage": 1,
+  "lastUsed": "2026-11-27T10:05:00Z",
+  "createdAt": "2026-11-27T10:00:00Z",
+  "updatedAt": "2026-11-27T10:05:00Z"
+}
+```
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET /accounts/{account}/setup-keys` | `read` | All setup keys |
+| `POST /accounts/{account}/setup-keys` | `write` | A new key with its join token |
+| `GET /accounts/{account}/setup-keys/{id}` | `read` | One key |
+| `DELETE /accounts/{account}/setup-keys/{id}` | `write` | Delete it. Nodes that registered with it stay |
+
+## Nodes
+
+```bash
+curl -s $API/accounts/$ACCOUNT/nodes -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+[
+  {
+    "id": "dc4l8ies8t492lc45b70",
+    "name": "ns1",
+    "location": "Frankfurt",
+    "lastSeen": "2026-11-27T09:58:53.881586Z",
+    "syncedSeq": 10,
+    "createdAt": "2026-11-27T09:58:33.710165Z",
+    "updatedAt": "2026-11-27T09:59:00.019147Z"
+  }
+]
+```
+
+| Field | |
+| --- | --- |
+| `lastSeen` | The last heartbeat or sync. Nodes send a heartbeat every 10 seconds; one not seen for a minute counts as offline |
+| `syncedSeq` | The last change it applied. The pool's `logSeq` minus this is how far behind it is |
+| `location` | Where it answers from. Query stats are split by it |
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET /accounts/{account}/nodes` | `read` | The nodes of the account's own pools |
+| `PATCH /accounts/{account}/nodes/{node}` | `write` | Set the location. Body `{"location":"Frankfurt"}`, at most 100 characters; `""` clears it |
+| `DELETE /accounts/{account}/nodes/{node}` | `write` | Revoke it: its certificate is refused from now on and its stream ends |
+
+## Pools
+
+```bash
+curl -s $API/accounts/$ACCOUNT/pools -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+[
+  {
+    "id": "dc4l8h6s8t492lc45b5g",
+    "name": "Example",
+    "logSeq": 13,
+    "shared": false,
+    "health": { "nodes": 1, "online": 1, "inSync": 1 }
+  }
+]
+```
+
+The account's own pools come first, then the shared pools it may publish to.
+
+### Where a zone is published
+
+```bash
+curl -s $API/accounts/$ACCOUNT/zones/example.com/pools -H "Authorization: Bearer $TOKEN"
+# [{"poolId":"dc4l8h6s8t492lc45b5g","poolName":"Example","shared":false,"state":"active"}]
+
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/pools \
+  -H "Authorization: Bearer $TOKEN" -d '{"poolId":"dc4l9a2s8t492lc45c00"}'
+
+curl -s -X DELETE $API/accounts/$ACCOUNT/zones/example.com/pools/dc4l9a2s8t492lc45c00 \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+`state` is `active` when the pool's nodes serve the zone. Publishing to a shared pool where
+another account serves the same name, or a name that nests with it, answers `409`.
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET /accounts/{account}/pools` | `read` | Pools the account may publish to |
+| `GET /accounts/{account}/zones/{zone}/pools` | `read` | Where the zone is published |
+| `POST /accounts/{account}/zones/{zone}/pools` | `write` | Publish it. Body `{"poolId"}` |
+| `DELETE /accounts/{account}/zones/{zone}/pools/{pool}` | `write` | Take it out. The zone and its records stay |

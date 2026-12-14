@@ -1,0 +1,16 @@
+soa	L1	3600	set.an.example. get.desec.io. 2026112825 86400 3600 2419200 3600
+L2	@	3600	NS	ns1.desec.io.
+L3	@	3600	NS	ns2.desec.org.
+L7	@	60	A	192.0.2.80
+L8	@	60	AAAA	2001:db8:80::1
+L9	www	3600	CNAME	example.dedyn.io.
+L10	@	3600	TXT	v=spf1 -all
+L11	default._domainkey	3600	TXT	v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzX1m0kFz0V1d7kH5u2Jc5ZcR6KqTnV7oZ0y5q7J0Rk0n4b5o1mXhC3wT2lQx8oWvYk5f4d9sJ0e2
+L12	_acme-challenge	300	TXT	Tq3zH0k8yF_n1aQx-4bV0rS2mWcLd7pE9gJ6uK5iO3t
+L13	@	3600	CAA	0 issue "letsencrypt.org"
+L14	@	3600	CAA	128 issuewild ";"
+L15	_443._tcp	3600	TLSA	3 1 1 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1
+L16	_dns	3600	SVCB	1 dns.example.dedyn.io. alpn="dot" port="853"
+warning	line 4: DNSKEY record skipped: miggiDNS makes the DNSSEC records when it signs the zone
+warning	line 5: CDS record skipped: miggiDNS makes the DNSSEC records when it signs the zone
+warning	line 6: CDNSKEY record skipped: miggiDNS makes the DNSSEC records when it signs the zone

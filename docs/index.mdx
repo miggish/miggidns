@@ -1,0 +1,91 @@
+---
+title: miggiDNS
+description: Authoritative DNS. Nodes answer queries on port 53, kept in sync by a control plane or managed on their own.
+---
+
+miggiDNS has two parts:
+
+| Part | What it does |
+| --- | --- |
+| **Control plane** (`miggidns-cp`, Rust) | Keeps accounts, zones, records, DNSSEC keys and TSIG keys in PostgreSQL. Serves the HTTP API, keeps the nodes in sync over mTLS gRPC and takes RFC 2136 dynamic updates. |
+| **Node** (`miggidns`, Rust) | Answers DNS queries on port 53 over UDP and TCP. Keeps its zones in a local SQLite database that it syncs from the control plane. A [standalone node](/miggidns/self-hosting/standalone) runs without one: you manage its zones on the machine. |
+
+A change goes like this:
+
+```text
+API call or         ┌───────────────┐   change log   ┌──────┐
+RFC 2136 update ──▶ │ control plane │ ─── (gRPC) ──▶ │ node │ ◀── DNS query (port 53)
+                    └───────────────┘    over mTLS   └──────┘
+                           │
+                       PostgreSQL
+```
+
+Every change to a zone goes into a change log. Nodes hold an open stream to the control plane
+and apply each change within seconds. A node answers from its local database only, so it
+keeps answering while the control plane is down. When the control plane comes back, the node
+picks up where it stopped.
+
+## Concepts
+
+| | |
+| --- | --- |
+| **Account** | Owns zones, TSIG keys, API tokens, setup keys and its own pool. |
+| **Zone** | A domain such as `example.com`, with its records. The nodes build the SOA themselves. |
+| **Pool** | A group of nodes that serve the same zones. Every account has its own pool. The instance can also run **shared pools** that serve the zones of many accounts. |
+| **Node** | One DNS server. It joins one pool with a join token and serves every zone published to that pool. |
+| **API token** | `miggidns_<id>_<secret>`. Works in one account with the scope `read`, `write` or `admin`. Instance admin tokens work in every account. |
+| **TSIG key** | Signs RFC 2136 dynamic updates, for example from an ACME client that solves DNS-01 challenges. |
+
+## Three ways to use it
+
+| | You run | Start here |
+| --- | --- | --- |
+| **On miggi** | Nothing. Add your domain under **Domains** in the miggi dashboard, then point its nameservers at miggiDNS at your registrar ([Nameservers](/miggidns/nameservers)) | The dashboard |
+| **Self-hosted** | A control plane with PostgreSQL, and nodes on your own servers | [Self-hosting](/miggidns/self-hosting) |
+| **Standalone** | One node on your own server, zones managed on the machine | [Standalone node](/miggidns/self-hosting/standalone) |
+
+Records work the same in all three. DNSSEC too, but a standalone node signs with key files you
+manage, where a control plane makes and keeps the keys. Dynamic updates, the API, health checks
+and secondary zones need a control plane: on miggi or self-hosted.
+
+<Callout type="note" title="Status">
+  <Tag tone="warn">Preview</Tag> miggiDNS is at version 0.1 and in development. Flags, config
+  keys and API routes can still change.
+</Callout>
+
+## What works today
+
+- A, AAAA, CAA, CNAME, HTTPS, MX, NS, PTR, SRV, SSHFP, SVCB, TLSA and TXT records, plus
+  `ALIAS` for a CNAME-like record at the zone apex
+- Wildcard records and delegations to child zones
+- DNSSEC with ECDSA P-256 or Ed25519: automatic ZSK rollovers, DS checks at the parent, CDS and
+  CDNSKEY
+- RFC 2136 dynamic updates signed with TSIG, for DNS-01 challenges and mail servers
+- Nodes in several places, grouped in pools; zones published to one or more pools
+- Query stats per zone, per account and per node location
+- An HTTP API with scoped tokens
+
+Not yet: rollovers of the key-signing key.
+
+## Next steps
+
+**Self-hosting**
+
+- [Self-hosting](/miggidns/self-hosting): what you run, and a first zone on one machine
+- [Standalone node](/miggidns/self-hosting/standalone): one node without a control plane
+- [Control plane](/miggidns/self-hosting/control-plane): install, flags and backups
+- [Nodes](/miggidns/self-hosting/nodes): register, configure and run a node
+- [Pools](/miggidns/self-hosting/pools): own and shared pools, and which zones they serve
+
+**Zones**
+
+- [Records](/miggidns/records): record types, their data and the rules they follow
+- [DNSSEC](/miggidns/dnssec): sign a zone and put its DS at the registrar
+- [Dynamic updates](/miggidns/dynamic-updates): TSIG keys, `nsupdate` and Let's Encrypt
+
+**API**
+
+- [API](/miggidns/api): tokens, scopes, errors and all routes
+- [Zones and records](/miggidns/api/zones-and-records)
+- [Nodes and pools](/miggidns/api/nodes-and-pools)
+- [Stats](/miggidns/api/stats)

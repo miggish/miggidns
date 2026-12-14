@@ -1,0 +1,89 @@
+---
+title: Nameservers
+description: Which nameservers a zone gets, how its apex NS records are created, and how to delegate the domain to them at your registrar.
+---
+
+Every zone is served by the nameservers of the pools it is published to. When you create a
+zone, miggiDNS adds one **`NS` record at the apex** for each of them, so the zone already
+names the servers a resolver should ask. To make them answer for your domain you still
+delegate it to them at your registrar.
+
+## Which nameservers a zone has
+
+A pool carries a list of **nameserver host names** (at most 8). A zone's nameservers are the
+union of the names of the pools it is published to, shared pools first. A zone in a shared
+pool with `ns1.example.net` and `ns2.example.net` gets both.
+
+The zone object lists them in `nameservers`, in lower case without the trailing dot. The field
+is left out when there are none:
+
+```json
+{
+  "id": "dc4l8h6s8t492lc45b60",
+  "name": "example.com",
+  "nameservers": ["ns1.example.net", "ns2.example.net"]
+}
+```
+
+In the dashboard they are in the zone's **Settings**, in the box **miggiDNS nameservers**,
+with a copy button for each.
+
+## The apex NS records
+
+A new zone gets one apex `NS` record per nameserver, with TTL `86400`. This also holds for
+[secondary zones](/miggidns/secondary-dns). Without names on any of the zone's pools, a new
+zone gets no `NS` records.
+
+These records are **locked**: unless the zone has [Multi-provider DNS](#multi-provider-dns) on, you cannot
+change or delete them (the control plane answers `409`). Extra apex `NS` records, and `NS` records on
+subdomains, are normal records you can add, change and delete (see [Records](/miggidns/records)). On a
+secondary zone the records stay as they are, because they come from its primaries. If an apex `NS` record is missing for one of the zone's
+nameservers, the zone's Settings show a warning.
+
+<Callout type="note" title="Zones that already exist">
+  When the names of a pool are set or changed, the zones published to it that have **no**
+  apex `NS` record at all get the records. A zone with any apex `NS` record is never touched,
+  so records you edited stay as they are. A zone that gets a nameserver added later does not
+  get the new record by itself: add it, or delete the apex `NS` records and set the names of
+  the pool again. The same happens when the control plane starts: a zone left without any apex
+  `NS` record gets them again, so deleting all of them is undone at the next restart or change of
+  the pool's names.
+</Callout>
+
+## Multi-provider DNS
+
+By default the assigned apex `NS` records (those whose data is one of the zone's `nameservers`) are
+read-only. This keeps the zone naming the servers that answer for it. If you serve the zone from
+more than one DNS provider, turn on **Multi-provider DNS**: the assigned records are then ordinary
+records you can edit or delete.
+
+- In the dashboard it is a switch in the zone's **Settings**.
+- In the API it is `multi_provider` on the zone: `PATCH /v1/zones/{zone}` with `{ "multi_provider": true }`.
+  Records carry `locked: true` while they are read-only; clients use it and do not work it out themselves.
+- In the CLI: `miggi zones multi-provider example.com on` (or `off`); `miggi zones show` lists it.
+- Turning it off locks the assigned records that are still present. Records you deleted are not added back.
+- Zones whose apex `NS` records already lacked an assigned name when this was introduced have it on.
+
+## Delegate the domain
+
+The `NS` records in your zone are what the nameservers tell resolvers. What decides who
+resolvers ask in the first place is the **delegation** at the parent, which you set at your
+registrar:
+
+1. Open the zone's **Settings** in the dashboard, or read `nameservers` from the zone.
+2. At your registrar, replace the domain's nameservers with exactly these names. Some
+   registrars also ask for glue (addresses) only when the names are inside your own domain.
+3. Check the delegation:
+
+   ```bash
+   dig +short NS example.com
+   ```
+
+If the domain is signed with [DNSSEC](/miggidns/dnssec), put the DS record at the registrar
+too. When you move from another provider, follow [Migrating](/miggidns/migrating) so the
+switch does not break resolution.
+
+## Set the names of a pool
+
+Instance admins set the names of a shared pool, an account member with write access, those of the account's own
+pool. See [Pools](/miggidns/self-hosting/pools#nameservers).

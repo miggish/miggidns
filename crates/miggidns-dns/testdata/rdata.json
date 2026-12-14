@@ -1,0 +1,547 @@
+[
+  {
+    "type": 1,
+    "data": "192.0.2.1",
+    "rdata": "c0000201"
+  },
+  {
+    "type": 1,
+    "data": "0.0.0.0",
+    "rdata": "00000000"
+  },
+  {
+    "type": 1,
+    "data": "::ffff:192.0.2.1",
+    "rdata": "c0000201"
+  },
+  {
+    "type": 1,
+    "data": "2001:db8::1",
+    "rdata": null
+  },
+  {
+    "type": 1,
+    "data": "192.0.2",
+    "rdata": null
+  },
+  {
+    "type": 1,
+    "data": "192.0.2.01",
+    "rdata": null
+  },
+  {
+    "type": 1,
+    "data": "",
+    "rdata": null
+  },
+  {
+    "type": 1,
+    "data": " 192.0.2.1",
+    "rdata": null
+  },
+  {
+    "type": 28,
+    "data": "2001:db8::1",
+    "rdata": "20010db8000000000000000000000001"
+  },
+  {
+    "type": 28,
+    "data": "2001:DB8::1",
+    "rdata": "20010db8000000000000000000000001"
+  },
+  {
+    "type": 28,
+    "data": "::",
+    "rdata": "00000000000000000000000000000000"
+  },
+  {
+    "type": 28,
+    "data": "::ffff:192.0.2.1",
+    "rdata": null
+  },
+  {
+    "type": 28,
+    "data": "192.0.2.1",
+    "rdata": null
+  },
+  {
+    "type": 28,
+    "data": "fe80::1%eth0",
+    "rdata": "fe800000000000000000000000000001"
+  },
+  {
+    "type": 28,
+    "data": "2001:db8::g",
+    "rdata": null
+  },
+  {
+    "type": 2,
+    "data": "ns1.example.net",
+    "rdata": "036e7331076578616d706c65036e657400"
+  },
+  {
+    "type": 2,
+    "data": "ns1.example.net.",
+    "rdata": "036e7331076578616d706c65036e657400"
+  },
+  {
+    "type": 2,
+    "data": "NS1.Example.NET.",
+    "rdata": "034e5331074578616d706c65034e455400"
+  },
+  {
+    "type": 2,
+    "data": ".",
+    "rdata": "00"
+  },
+  {
+    "type": 2,
+    "data": "",
+    "rdata": "00"
+  },
+  {
+    "type": 2,
+    "data": "a..b",
+    "rdata": null
+  },
+  {
+    "type": 2,
+    "data": "a\\.b.example.net",
+    "rdata": "02615c0162076578616d706c65036e657400"
+  },
+  {
+    "type": 2,
+    "data": "a\\065b.example.net",
+    "rdata": "06615c30363562076578616d706c65036e657400"
+  },
+  {
+    "type": 2,
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.net",
+    "rdata": "3f616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161076578616d706c65036e657400"
+  },
+  {
+    "type": 2,
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.net",
+    "rdata": null
+  },
+  {
+    "type": 5,
+    "data": "target.example.net",
+    "rdata": "06746172676574076578616d706c65036e657400"
+  },
+  {
+    "type": 5,
+    "data": "_dmarc.example.net.",
+    "rdata": "065f646d617263076578616d706c65036e657400"
+  },
+  {
+    "type": 12,
+    "data": "host.example.net.",
+    "rdata": "04686f7374076578616d706c65036e657400"
+  },
+  {
+    "type": 15,
+    "data": "10 mail.example.net",
+    "rdata": "000a046d61696c076578616d706c65036e657400"
+  },
+  {
+    "type": 15,
+    "data": "0 .",
+    "rdata": "000000"
+  },
+  {
+    "type": 15,
+    "data": "  10   mail.example.net. ",
+    "rdata": "000a046d61696c076578616d706c65036e657400"
+  },
+  {
+    "type": 15,
+    "data": "010 mail.example.net",
+    "rdata": "000a046d61696c076578616d706c65036e657400"
+  },
+  {
+    "type": 15,
+    "data": "65535 mail.example.net",
+    "rdata": "ffff046d61696c076578616d706c65036e657400"
+  },
+  {
+    "type": 15,
+    "data": "65536 mail.example.net",
+    "rdata": null
+  },
+  {
+    "type": 15,
+    "data": "-1 mail.example.net",
+    "rdata": null
+  },
+  {
+    "type": 15,
+    "data": "+1 mail.example.net",
+    "rdata": null
+  },
+  {
+    "type": 15,
+    "data": "mail.example.net",
+    "rdata": null
+  },
+  {
+    "type": 15,
+    "data": "10 mail.example.net extra",
+    "rdata": null
+  },
+  {
+    "type": 33,
+    "data": "10 5 5060 sip.example.net",
+    "rdata": "000a000513c403736970076578616d706c65036e657400"
+  },
+  {
+    "type": 33,
+    "data": "0 0 0 .",
+    "rdata": "00000000000000"
+  },
+  {
+    "type": 33,
+    "data": "10 5 sip.example.net",
+    "rdata": null
+  },
+  {
+    "type": 33,
+    "data": "10 5 70000 sip.example.net",
+    "rdata": null
+  },
+  {
+    "type": 16,
+    "data": "v=spf1 include:_spf.example.net ~all",
+    "rdata": "24763d7370663120696e636c7564653a5f7370662e6578616d706c652e6e6574207e616c6c"
+  },
+  {
+    "type": 16,
+    "data": "hello world",
+    "rdata": "0b68656c6c6f20776f726c64"
+  },
+  {
+    "type": 16,
+    "data": "quote \\\" inside",
+    "rdata": "0e71756f7465202220696e73696465"
+  },
+  {
+    "type": 16,
+    "data": "escaped \\065 and \\\\ backslash",
+    "rdata": "1965736361706564204120616e64205c206261636b736c617368"
+  },
+  {
+    "type": 16,
+    "data": "trailing backslash \\",
+    "rdata": "13747261696c696e67206261636b736c61736820"
+  },
+  {
+    "type": 16,
+    "data": "big \\999 escape",
+    "rdata": "0c62696720e720657363617065"
+  },
+  {
+    "type": 16,
+    "data": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "rdata": "ff787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+  },
+  {
+    "type": 16,
+    "data": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "rdata": "ff7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780178"
+  },
+  {
+    "type": 16,
+    "data": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+    "rdata": "ff6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6bff6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b5a6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b"
+  },
+  {
+    "type": 16,
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\065bc",
+    "rdata": "fe6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161053036356263"
+  },
+  {
+    "type": 16,
+    "data": "ünïcödé",
+    "rdata": "0bc3bc6ec3af63c3b664c3a9"
+  },
+  {
+    "type": 257,
+    "data": "0 issue \"letsencrypt.org\"",
+    "rdata": "000569737375656c657473656e63727970742e6f7267"
+  },
+  {
+    "type": 257,
+    "data": "0 issue letsencrypt.org",
+    "rdata": "000569737375656c657473656e63727970742e6f7267"
+  },
+  {
+    "type": 257,
+    "data": "128 issuewild \";\"",
+    "rdata": "8009697373756577696c643b"
+  },
+  {
+    "type": 257,
+    "data": "0 iodef \"mailto:security@example.net\"",
+    "rdata": "0005696f6465666d61696c746f3a7365637572697479406578616d706c652e6e6574"
+  },
+  {
+    "type": 257,
+    "data": "0 issue \"ca.example.net; account=123\"",
+    "rdata": "0005697373756563612e6578616d706c652e6e65743b206163636f756e743d313233"
+  },
+  {
+    "type": 257,
+    "data": "0 issue \"say \\\"hi\\\"\"",
+    "rdata": "00056973737565736179205c2268695c22"
+  },
+  {
+    "type": 257,
+    "data": "0 issue \"\"",
+    "rdata": "00056973737565"
+  },
+  {
+    "type": 257,
+    "data": "1 issue \"letsencrypt.org\"",
+    "rdata": "010569737375656c657473656e63727970742e6f7267"
+  },
+  {
+    "type": 257,
+    "data": "0 iss-ue \"letsencrypt.org\"",
+    "rdata": "00066973732d75656c657473656e63727970742e6f7267"
+  },
+  {
+    "type": 257,
+    "data": "nonsense",
+    "rdata": null
+  },
+  {
+    "type": 257,
+    "data": "0 issue \"x\" IN A 192.0.2.1",
+    "rdata": null
+  },
+  {
+    "type": 257,
+    "data": "0 issue \"x\"\nevil. 0 IN A 192.0.2.1",
+    "rdata": null
+  },
+  {
+    "type": 257,
+    "data": "0 issue ( \"x\"",
+    "rdata": null
+  },
+  {
+    "type": 257,
+    "data": "0 issue ( \"x\" )",
+    "rdata": "0005697373756578"
+  },
+  {
+    "type": 257,
+    "data": "0 issue",
+    "rdata": null
+  },
+  {
+    "type": 257,
+    "data": "256 issue \"x\"",
+    "rdata": "0005697373756578"
+  },
+  {
+    "type": 257,
+    "data": "0 issue \"x\" ; comment",
+    "rdata": "0005697373756578"
+  },
+  {
+    "type": 52,
+    "data": "3 1 1 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1",
+    "rdata": "0301012bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1"
+  },
+  {
+    "type": 52,
+    "data": "3 1 1 2BB183AF0E0F4FF10D4BB0E1AEE4F7F3DF6C4B6D18F7F37BD3BB56A7B1E0C0D1",
+    "rdata": "0301012bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1"
+  },
+  {
+    "type": 52,
+    "data": "3 1 1 2bb183af0e0f4ff10d4bb0e1aee4f7f3 df6c4b6d18f7f37bd3bb56a7b1e0c0d1",
+    "rdata": "0301012bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1"
+  },
+  {
+    "type": 52,
+    "data": "3 0 0 3082",
+    "rdata": "0300003082"
+  },
+  {
+    "type": 52,
+    "data": "3 1 1 zz",
+    "rdata": null
+  },
+  {
+    "type": 52,
+    "data": "3 1",
+    "rdata": null
+  },
+  {
+    "type": 52,
+    "data": "3 1 1",
+    "rdata": "030101"
+  },
+  {
+    "type": 44,
+    "data": "4 2 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1",
+    "rdata": "04022bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1"
+  },
+  {
+    "type": 44,
+    "data": "1 1 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d",
+    "rdata": "01012bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d"
+  },
+  {
+    "type": 44,
+    "data": "4 2",
+    "rdata": "0402"
+  },
+  {
+    "type": 65,
+    "data": "1 . alpn=h2,h3",
+    "rdata": "00010000010006026832026833"
+  },
+  {
+    "type": 65,
+    "data": "1 . alpn=\"h2,h3\"",
+    "rdata": "00010000010006026832026833"
+  },
+  {
+    "type": 65,
+    "data": "1 cdn.example.net alpn=h2",
+    "rdata": "00010363646e076578616d706c65036e65740000010003026832"
+  },
+  {
+    "type": 65,
+    "data": "1 cdn.example.net. alpn=h2 port=8443",
+    "rdata": "00010363646e076578616d706c65036e657400000100030268320003000220fb"
+  },
+  {
+    "type": 65,
+    "data": "1 . port=8443 alpn=h2",
+    "rdata": "0001000003000220fb00010003026832"
+  },
+  {
+    "type": 65,
+    "data": "0 cdn.example.net.",
+    "rdata": "00000363646e076578616d706c65036e657400"
+  },
+  {
+    "type": 65,
+    "data": "0 cdn.example.net. alpn=h2",
+    "rdata": "00000363646e076578616d706c65036e65740000010003026832"
+  },
+  {
+    "type": 65,
+    "data": "1 . ipv4hint=192.0.2.1,192.0.2.2",
+    "rdata": "00010000040008c0000201c0000202"
+  },
+  {
+    "type": 65,
+    "data": "1 . ipv6hint=2001:db8::1,2001:db8::2",
+    "rdata": "0001000006002020010db800000000000000000000000120010db8000000000000000000000002"
+  },
+  {
+    "type": 65,
+    "data": "1 . ipv6hint=::ffff:192.0.2.1",
+    "rdata": null
+  },
+  {
+    "type": 65,
+    "data": "1 . no-default-alpn alpn=h2",
+    "rdata": "0001000002000000010003026832"
+  },
+  {
+    "type": 65,
+    "data": "1 . mandatory=port,alpn alpn=h2 port=443",
+    "rdata": "0001000000000400030001000100030268320003000201bb"
+  },
+  {
+    "type": 65,
+    "data": "1 . ech=AEX+DQBBpQAgACCvvmzXtt8YQJnrIAm3sJbGq7Wv8cplufqp3tpbyw==",
+    "rdata": "000100000500280045fe0d0041a500200020afbe6cd7b6df184099eb2009b7b096c6abb5aff1ca65b9faa9deda5bcb"
+  },
+  {
+    "type": 65,
+    "data": "1 . key667=hello",
+    "rdata": "000100029b000568656c6c6f"
+  },
+  {
+    "type": 65,
+    "data": "1 . key667=\"hello\\210qoo\"",
+    "rdata": "000100029b000968656c6c6fd2716f6f"
+  },
+  {
+    "type": 65,
+    "data": "1 . key65535=x",
+    "rdata": null
+  },
+  {
+    "type": 65,
+    "data": "1 . alpn=h2 alpn=h3",
+    "rdata": null
+  },
+  {
+    "type": 65,
+    "data": "1 . bogus=1",
+    "rdata": null
+  },
+  {
+    "type": 65,
+    "data": "1 . port=99999",
+    "rdata": null
+  },
+  {
+    "type": 65,
+    "data": "1 . ohttp",
+    "rdata": "00010000080000"
+  },
+  {
+    "type": 65,
+    "data": "1 . dohpath=/dns-query{?dns}",
+    "rdata": "000100000700102f646e732d71756572797b3f646e737d"
+  },
+  {
+    "type": 65,
+    "data": "1 . alpn=h2\\,x,h3",
+    "rdata": "000100000100080268320178026833"
+  },
+  {
+    "type": 64,
+    "data": "1 dns.example.net alpn=dot",
+    "rdata": "000103646e73076578616d706c65036e6574000001000403646f74"
+  },
+  {
+    "type": 64,
+    "data": "0 svc.example.net",
+    "rdata": "000003737663076578616d706c65036e657400"
+  },
+  {
+    "type": 64,
+    "data": "1 dns alpn=dot",
+    "rdata": "000103646e73000001000403646f74"
+  },
+  {
+    "type": 64,
+    "data": "65536 dns.example.net",
+    "rdata": "000003646e73076578616d706c65036e657400"
+  },
+  {
+    "type": 64,
+    "data": "1",
+    "rdata": "000100"
+  },
+  {
+    "type": 65401,
+    "data": "target.example.net",
+    "rdata": "06746172676574076578616d706c65036e657400"
+  },
+  {
+    "type": 99,
+    "data": "anything",
+    "rdata": null
+  }
+]

@@ -1,0 +1,21 @@
+$ORIGIN example.org.
+$TTL 3600
+@ IN SOA ns.inwx.de. hostmaster.inwx.de. (
+		2026112803 ; serial
+		10800      ; refresh
+		3600       ; retry
+		604800     ; expire
+		3600 )     ; minimum TTL
+
+example.org. 86400 IN NS ns.inwx.de.
+example.org. 86400 IN NS ns2.inwx.de.
+example.org. 86400 IN NS ns3.inwx.eu.
+example.org. 3600 IN A 198.51.100.4
+example.org. 3600 IN MX 10 mx.example.org.
+mx.example.org. 3600 IN A 198.51.100.5
+www.example.org. 3600 IN CNAME example.org.
+example.org. 3600 IN TXT "v=spf1 mx -all"
+_autodiscover._tcp.example.org. 3600 IN SRV 0 0 443 mail.inwx.de.
+host.example.org. 3600 IN SSHFP 4 2 2bb183af0e0f4ff10d4bb0e1aee4f7f3df6c4b6d18f7f37bd3bb56a7b1e0c0d1
+4.100.51.198.in-addr.example.org. 3600 IN PTR example.org.
+example.org. 3600 IN HTTPS 1 . alpn="h2,h3" ipv4hint=198.51.100.4

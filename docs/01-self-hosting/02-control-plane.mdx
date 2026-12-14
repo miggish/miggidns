@@ -1,0 +1,184 @@
+---
+title: Control plane
+description: Build and run the miggiDNS control plane, its flags, the first admin token and what to back up.
+---
+
+The control plane (`miggidns-cp`) keeps everything in PostgreSQL and has three listeners:
+
+| Listener | Default | Who connects |
+| --- | --- | --- |
+| HTTP API | `:8080` (`--port`) | You, your scripts, a dashboard. Plain HTTP: put a TLS proxy in front of it if it leaves the machine |
+| gRPC over mTLS | `:50051` (`--grpc-port`) | The nodes, with the client certificates the control plane issued them |
+| RFC 2136 updates | off (`--dns-update-listen`) | The nodes, which forward signed updates to it. See [Dynamic updates](/miggidns/dynamic-updates) |
+
+Run one control plane. Nodes keep answering while it is down, so it does not need to be
+highly available, but changes wait until it is back.
+
+## Build
+
+Each [release](https://github.com/miggish/miggidns/releases) has static Linux binaries
+(`miggidns-cp-x86_64-linux-musl`, `miggidns-cp-aarch64-linux-musl`). To build from the repository
+instead, you need Rust (stable) and `protoc` (the `protobuf-compiler` package):
+
+```bash
+cargo build --release --locked -p miggidns-cp
+install -m 0755 target/release/miggidns-cp /usr/local/bin/
+```
+
+## Database
+
+The control plane needs PostgreSQL (the tests run on version 18). Create a database and a
+user that owns it. The control plane creates and migrates its tables on every start, so an
+update needs nothing more than the new binary and a restart.
+
+The connection comes from the environment variable `DATABASE_DSN`, never from a flag, so the
+password does not show up in the process list:
+
+```bash
+DATABASE_DSN=postgres://miggidns:secret@127.0.0.1:5432/miggidns
+```
+
+## Start
+
+```bash
+miggidns-cp start --grpc-url https://cp.example.com:50051 --dns-update-listen :8053
+```
+
+| Flag | Environment | Default | What it does |
+| --- | --- | --- | --- |
+| `--port`, `-p` | | `8080` | Port of the HTTP API, on every `--http-address` |
+| `--http-address` | `MIGGIDNS_HTTP_ADDRESS` | every address | Address the HTTP API listens on. Repeatable; comma-separated in the environment. In production, the control plane's internal address |
+| `--grpc-port` | | `50051` | Port nodes sync on, on every `--grpc-address` |
+| `--grpc-address` | `MIGGIDNS_GRPC_ADDRESS` | every address | Address the gRPC endpoint listens on. Repeatable; comma-separated in the environment |
+| `--grpc-url` | `MIGGIDNS_GRPC_URL` | `https://localhost:<grpc-port>` | The gRPC endpoint as nodes reach it. Goes into every join token, and its host into the server certificate. **Set it** for nodes on other machines |
+| `--grpc-san` | | | Another name or address the gRPC server certificate is valid for. Repeatable |
+| `--pki-dir` | `MIGGIDNS_PKI_DIR` | `pki` | Directory of the node CA. Created on the first start. Relative to the working directory |
+| `--key-encryption-key-file` | `MIGGIDNS_KEY_ENCRYPTION_KEY_FILE` | `<pki-dir>/zone-keys.key` | The key that encrypts DNSSEC private keys in the database |
+| `--default-pool` | `MIGGIDNS_DEFAULT_POOL` | | The shared pool new zones of every account go to. Empty: the only shared pool, if there is exactly one. See [Pools](/miggidns/self-hosting/pools) |
+| `--apex-ns-backfill` | `MIGGIDNS_APEX_NS_BACKFILL` | `on` | Whether to add apex `NS` records to zones that have none, when a pool's `nameservers` change and at start. `on`, `dry-run` (only log) or `off`. See [Pools](/miggidns/self-hosting/pools#nameservers) |
+| `--dns-update-listen` | `MIGGIDNS_DNS_UPDATE_LISTEN` | off | `host:port`, or `:port` for every address, to take RFC 2136 updates on, UDP and TCP |
+| `--dnssec-resolver` | `MIGGIDNS_DNSSEC_RESOLVERS` | `/etc/resolv.conf` | Recursive resolver (`host` or `host:port`) for looking up DS records at a signed zone's parent. Repeatable; comma-separated in the environment |
+| `--api-prefix` | `MIGGIDNS_API_PREFIX` | `/api` | The API answers at the root and also under this path. Empty: only at the root |
+| `--soa-mname` | `MIGGIDNS_SOA_MNAME` | `ns1.miggidns.com.` | The primary nameserver in the SOA of zone exports and of the NOTIFYs to secondaries. **Set it** to the nodes' `soa_mname` |
+| `--soa-rname` | `MIGGIDNS_SOA_RNAME` | `dns.miggi.sh.` | The mailbox in that SOA, as an email address or in DNS form. **Set it** to the nodes' `soa_rname` |
+| `--transfer-source` | `MIGGIDNS_TRANSFER_SOURCE` | the system's choice | Address that transfers from the primaries of [secondary zones](/miggidns/secondary-dns) and NOTIFYs to secondaries are sent from: at most one IPv4 and one IPv6 address. Set it to the address the primaries allow |
+
+`miggidns-cp start --help` lists every flag, also the limits: records per zone, zones and health
+checks per account, operations per dynamic update, and HTTP and gRPC connections.
+
+Logs go to stderr. `MIGGIDNS_LOG` sets the level as a filter, for example `debug` or
+`info,miggidns_cp=debug`. The default is `info`.
+
+The control plane is up when `GET /healthz` answers `200` with
+`{"ok":true,"version":"0.1.0"}`. It answers `503` when the database does not answer within
+five seconds. `/healthz` needs no token.
+
+## The first admin token
+
+The API only takes API tokens, and there are none at first. Make the first one with access to
+the database alone:
+
+```bash
+DATABASE_DSN=postgres://… miggidns-cp admin-token create --name setup
+# miggidns_0b3345198977460f_…
+```
+
+The token is printed once, on stdout, and never logged. It is an **instance admin token**: it
+may do everything in every account and manage the instance's shared pools. Use it to create
+accounts and their tokens ([API](/miggidns/api#tokens)), then keep it somewhere safe. Run the
+command again to get a new one if you lose it.
+
+## Files to back up
+
+The PKI directory holds three files. Back them up together with the database.
+
+| File | What it is | If it is lost |
+| --- | --- | --- |
+| `ca.pem` | The CA certificate. Its SHA-256 goes into join tokens, and nodes check the control plane against it | Every node is locked out and has to register again |
+| `ca-key.pem` | The CA's private key. Signs node certificates and the gRPC server certificate | The same |
+| `zone-keys.key` | The key that encrypts DNSSEC private keys in the database | Signed zones lose their keys |
+
+The control plane protects these files on start: it refuses a PKI directory that has only one
+of `ca.pem` and `ca-key.pem` instead of making a new CA, and refuses to start without
+`zone-keys.key` once any zone has DNSSEC keys.
+
+Certificates renew themselves. The gRPC server certificate lives 30 days, node certificates
+90 days, and nodes renew theirs when a third of the lifetime is left.
+
+## Run it as a service
+
+There is no packaged unit yet. This one runs the control plane as its own user with its state
+in `/var/lib/miggidns-cp`:
+
+```bash
+useradd --system --user-group --home-dir /var/lib/miggidns-cp --no-create-home \
+  --shell /usr/sbin/nologin miggidns-cp
+install -d -m 0750 -g miggidns-cp /etc/miggidns-cp
+```
+
+```bash title="/etc/miggidns-cp/env"
+DATABASE_DSN=postgres://miggidns:secret@127.0.0.1:5432/miggidns
+MIGGIDNS_GRPC_URL=https://cp.example.com:50051
+MIGGIDNS_DNS_UPDATE_LISTEN=:8053
+```
+
+```ini title="/etc/systemd/system/miggidns-cp.service"
+[Unit]
+Description=miggiDNS control plane
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+User=miggidns-cp
+Group=miggidns-cp
+EnvironmentFile=/etc/miggidns-cp/env
+StateDirectory=miggidns-cp
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/miggidns-cp
+ExecStart=/usr/local/bin/miggidns-cp start
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+chmod 0640 /etc/miggidns-cp/env && chgrp miggidns-cp /etc/miggidns-cp/env
+systemctl daemon-reload
+systemctl enable --now miggidns-cp
+```
+
+The PKI directory is then `/var/lib/miggidns-cp/pki`. To make the first admin token, run the
+command as the same user with the same environment:
+
+```bash
+sudo -u miggidns-cp sh -c 'set -a; . /etc/miggidns-cp/env; miggidns-cp admin-token create'
+```
+
+## Firewall
+
+| Port | From |
+| --- | --- |
+| `8080/tcp` (HTTP API) | Only where you manage DNS from. Better: a TLS proxy on the same machine |
+| `50051/tcp` (gRPC) | Your nodes. Every call needs a certificate the control plane issued, except registering with a setup key |
+| The `--dns-update-listen` port, UDP and TCP | Only your nodes. Clients send updates to a node on port 53, and the node forwards them |
+
+## What it keeps, and for how long
+
+| Data | Kept |
+| --- | --- |
+| The change log nodes sync from | 7 days. A node that was offline for longer gets a full snapshot instead |
+| Query stats in minute steps | 48 hours |
+| Query stats in hour steps, with node locations | 90 days |
+
+## Next steps
+
+- [Nodes](/miggidns/self-hosting/nodes): register the first node
+- [Pools](/miggidns/self-hosting/pools): shared nameservers for several accounts
+- [API](/miggidns/api): accounts, tokens and zones

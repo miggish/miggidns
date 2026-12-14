@@ -1,0 +1,97 @@
+---
+title: Migrating to miggiDNS
+description: Move a domain from Cloudflare, Hetzner DNS, INWX or another provider without downtime.
+---
+
+The steps are the same for every provider. Only the way to get the zone data differs.
+
+## Steps
+
+1. **Lower the TTLs.** Some days before the switch, set the TTL of the NS records at your
+   registrar and of the records you will change to a few minutes. Resolvers keep the old
+   nameservers for as long as the old NS records live.
+2. **Create the zone** in miggiDNS: add the domain under **Domains** in the dashboard, or
+   `POST /accounts/{a}/zones`.
+3. **Import the records** from a zone file. Run a **dry run** first and read the diff and the
+   warnings: see [Import and export](/miggidns/import-export).
+4. **Check the zone against the old one.** Ask a miggiDNS nameserver directly, before the
+   switch, and compare with the old provider:
+
+   ```bash
+   dig +short A www.example.com @<nameserver from the dashboard>
+   dig +short MX example.com    @<nameserver from the dashboard>
+   ```
+
+5. **Change the nameservers** at your registrar to the ones the dashboard shows for the
+   domain. Until the old NS records expire, resolvers ask either side, so keep the old zone
+   in place for at least as long as their TTL.
+6. **Handle DNSSEC** (below).
+7. **Raise the TTLs** again when everything works.
+
+The imported zone does not carry the old provider's apex NS and SOA records: the apex NS
+records are the zone's own and the nodes build the SOA. A new zone already has apex NS
+records for its miggiDNS [nameservers](/miggidns/nameservers); if it has none, add them as
+described under [Records](/miggidns/records#zones).
+
+## DNSSEC
+
+Records of the old provider's DNSSEC (`DNSKEY`, `RRSIG`, `NSEC`, ...) are skipped on import. A
+DS record at the registrar that points to the old provider's keys **breaks the zone** for
+validating resolvers once the nameservers change. Two safe ways:
+
+- **Switch off DNSSEC at the old provider first.** Remove the DS at the registrar and wait for
+  its TTL (often a day) before changing the nameservers. After the switch,
+  [turn on DNSSEC](/miggidns/dnssec) here and put the new DS at the registrar.
+- Or keep DNSSEC all along: once the zone is live here, turn on DNSSEC and replace the old DS
+  with the new one at the registrar. Until resolvers see the change, validation can fail, so
+  prefer the first way.
+
+## From Cloudflare
+
+Cloudflare gives you the zone file in the dashboard, under **DNS** then **Records**, with
+**Export**. The API has the same at `GET /zones/{zone_id}/dns_records/export`.
+
+- A TTL of **1** means "auto" at Cloudflare. It becomes **3600** here.
+- **Proxied** records (the orange cloud) are exported with their real address. Here they are
+  plain DNS: the address is public and there is no Cloudflare proxy, CDN or WAF in front.
+  Check that your server accepts that, or put the host
+  [behind the miggi edge](/mycel/connect-a-server) instead.
+- Comments and `cf_tags` are not kept.
+- Cloudflare's CNAME flattening at the apex becomes an [`ALIAS`](/miggidns/records#alias)
+  here: change the exported apex `CNAME` to `ALIAS` before the import, because a CNAME at the
+  apex is refused.
+- Cloudflare's DNSSEC records and apex SOA and NS in the file are skipped with a warning.
+
+## From Hetzner DNS
+
+In the Hetzner DNS console, open the zone and use **Export zone file**. Import the file as it
+is. Hetzner's SOA and NS lines are skipped.
+
+## From INWX
+
+INWX can export a zone as a zone file from the nameserver overview. If you cannot export, or
+want no gap, use a zone transfer instead:
+
+1. At INWX (or any provider that supports AXFR), allow zone transfers to the addresses of the
+   miggiDNS nodes, with a TSIG key if you can.
+2. Create the zone here as a [secondary zone](/miggidns/secondary-dns) of that server. It
+   copies the zone.
+3. Compare, then turn the zone into a primary with `DELETE …/zones/{z}/secondary`. The records
+   stay and are now yours to change.
+4. Change the nameservers at the registrar.
+
+This works with every provider that allows AXFR.
+
+## From BIND or another server
+
+Use the zone file you already have (`named-checkzone` helps to find errors first), or let
+miggiDNS copy the zone with AXFR as above. Names must be fully qualified or relative to
+`$ORIGIN` as in any zone file; `$INCLUDE` and `$GENERATE` must be expanded first.
+
+## Check list
+
+- [ ] Dry run of the import has no errors and the warnings are understood
+- [ ] Records compared with `dig` against a miggiDNS nameserver
+- [ ] TTLs lowered beforehand, nameservers changed, TTLs raised again
+- [ ] DNSSEC: old DS removed, new DS added
+- [ ] Mail records (MX, SPF, DKIM, DMARC) and `_acme-challenge` records checked

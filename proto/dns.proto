@@ -1,0 +1,433 @@
+syntax = "proto3";
+
+package dns;
+
+option go_package = "github.com/miggish/miggidns;proto";
+
+service ControlPlaneService {
+  rpc Register(RegisterRequest) returns (RegisterResponse) {}
+
+  rpc Sync(SyncRequest) returns (stream SyncUpdate) {}
+
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse) {}
+
+  rpc PropagationStatus(PropagationStatusRequest) returns (PropagationStatusResponse) {}
+
+  // RenewCertificate issues a new certificate to a node that authenticates with
+  // its current one.
+  rpc RenewCertificate(RenewCertificateRequest) returns (NodeCredentials) {}
+
+  // ReportStats sends the node's query counters, one bucket per minute.
+  rpc ReportStats(StatsReport) returns (StatsReportResponse) {}
+
+  // GetZoneKeys returns the DNSSEC key sets of zones the node's pool serves.
+  // A node calls it when an update names a key set version it does not have.
+  rpc GetZoneKeys(ZoneKeysRequest) returns (ZoneKeysResponse) {}
+
+  // Notify passes on a NOTIFY (RFC 1996) a node accepted for a secondary
+  // zone: one from an address in the zone's ZoneSettings.notify_from. The
+  // control plane then checks the zone's primaries for a new serial.
+  rpc Notify(NotifyRequest) returns (NotifyResponse) {}
+
+  // GetTransferKeys returns the TSIG keys that zone transfers from the
+  // node's pool must be signed with (ZoneSettings.transfer_key_name). A node
+  // calls it when an update names a key it does not have.
+  rpc GetTransferKeys(TransferKeysRequest) returns (TransferKeysResponse) {}
+
+  // ReportHealth sends the node's view of the health checks it runs (see
+  // HealthCheck). The control plane decides each check's state from the
+  // views of the nodes that reported recently (majority) and sends the
+  // decision to every node in SyncUpdate.health_states.
+  rpc ReportHealth(HealthReport) returns (HealthReportResponse) {}
+}
+
+message RegisterRequest {
+  // setupKey is a key created before hand to authorize the node
+  string setup_key = 1;
+  string hostname = 2;
+  // csr is a DER certificate request for the node's key. Required.
+  bytes csr = 3;
+}
+
+message RegisterResponse {
+  string node_id = 1;
+  NodeCredentials credentials = 2;
+}
+
+// NodeCredentials is what a node needs to connect with mTLS.
+message NodeCredentials {
+  // certificate is the node's DER certificate, signed by ca_certificate.
+  bytes certificate = 1;
+  bytes ca_certificate = 2;
+  // management_url is the control plane's mTLS endpoint, e.g.
+  // "https://cp.example.net:50051".
+  string management_url = 3;
+}
+
+message RenewCertificateRequest {
+  bytes csr = 1;
+}
+
+message SyncRequest {
+  string node_id = 1;
+  NodeMeta meta = 2;
+  // The node's position in its account's change log: the seq and hash of the
+  // last update it applied. 0 if it has none; the stream then starts with a
+  // snapshot.
+  uint64 last_seq = 3;
+  bytes last_hash = 4;
+}
+// A Sync stream starts with either a snapshot (full) or, when the control
+// plane still has every change after the node's position, a resume marker.
+// After that come the account's changes, one per message, in seq order.
+//
+// Parts: a snapshot or change too large for one message (the control plane
+// splits from about 1 MiB on) comes as several messages, its parts, in
+// order. Every part but the last has more set; the last one has it unset
+// and is the only one with seq and hash. full is set on every part of a
+// snapshot. The update is the concatenation of the parts' zones, except
+// that a part with continued set begins with the rest of the previous
+// part's last zone: that first Zone repeats the zone's fields (name,
+// update_type, serial, timers, keys) and carries further records, which
+// the node appends to the records it has for that zone so far. A node
+// collects every part and applies the update as one, as if it had come in
+// one message; it may refuse an update whose parts add up to more than it
+// is willing to hold (miggidns: 256 MiB) by ending the stream.
+// An update that fits one message has no part with more or continued. A
+// resume marker is never split.
+message SyncUpdate {
+  repeated Zone zones = 1;
+  // full marks a snapshot of every zone the node serves. The node replaces its
+  // state with it; zones and records it does not mention are deleted.
+  bool full = 2;
+  // seq and hash are the position the node is at once it has applied this
+  // update: each change's seq is one more than the previous one's. A control
+  // plane without a change log sends 0.
+  uint64 seq = 3;
+  bytes hash = 4;
+  // resume marks the first message of a stream that continues from the
+  // node's position (seq and hash equal the request's). It carries no zones.
+  bool resume = 5;
+  // more marks a part that is not the last of its update (see Parts above).
+  bool more = 6;
+  // continued marks a part whose first zone continues the previous part's
+  // last zone (see Parts above).
+  bool continued = 7;
+  // The health checks nodes run (see HealthCheck). A snapshot carries every
+  // check of the pool (checks it does not mention are deleted); an update
+  // carries added and changed checks (ADD/UPDATE) and removed ones (REMOVE,
+  // only the id set). Checks and states may be spread over any parts of a split update.
+  repeated HealthCheck health_checks = 8;
+  // The control plane's decisions: nodes answer with these, never with
+  // their own results, so that every node answers alike. A snapshot carries
+  // every decided state; an update the changed ones. A check without a
+  // decided state counts as healthy.
+  repeated HealthState health_states = 9;
+}
+
+// A health check (HTTP(S) or TCP) of an account, run by every node of the
+// pools that serve any zone of the account. A node reports its view
+// (after `threshold` equal results in a row) with ReportHealth.
+message HealthCheck {
+  UpdateType update_type = 1;
+  string id = 2;
+  // "http", "https" or "tcp".
+  string kind = 3;
+  // http(s): the URL (http://host[:port]/path); tcp: host:port. The host is
+  // a name or an IP literal; it must resolve to public addresses only.
+  string target = 4;
+  // http(s): the status that counts as healthy; 0: any 2xx or 3xx.
+  uint32 expect_status = 5;
+  // http(s): a substring the first 64 KiB of the body must contain; empty:
+  // no body check.
+  string expect_body = 6;
+  // Seconds between checks (at least 30) and per check (at most interval).
+  uint32 interval = 7;
+  uint32 timeout = 8;
+  // Equal results in a row before a node's view flips (at least 1).
+  uint32 threshold = 9;
+}
+
+// The decided state of a health check.
+message HealthState {
+  string check_id = 1;
+  bool healthy = 2;
+}
+
+message HealthReport {
+  string node_id = 1;
+  repeated HealthResult results = 2;
+}
+
+// A node's current view of one check.
+message HealthResult {
+  string check_id = 1;
+  bool healthy = 2;
+  // Unix seconds of the last check that went into the view.
+  uint64 checked_at = 3;
+  // Why the last check failed (empty when it succeeded), at most 256 bytes.
+  string error = 4;
+  // Duration of the last check in milliseconds.
+  uint32 latency_ms = 5;
+}
+
+message HealthReportResponse {}
+
+enum UpdateType {
+  ADD = 0;
+  REMOVE = 1;
+  UPDATE = 2;
+}
+
+message Zone {
+  UpdateType update_type = 1;
+
+  string name = 2;
+  uint32 serial = 3;
+  // Timers of 0 mean "unset": the node applies its own defaults, and an UPDATE
+  // never overwrites a stored timer with 0.
+  uint32 refresh = 4;
+  uint32 retry = 5;
+  uint32 expire = 6;
+  uint32 minimum_ttl = 7;
+
+  repeated Record records = 8;
+
+  // keys names the zone's DNSSEC key set; the key material itself comes from
+  // GetZoneKeys. Unset in an incremental update: unchanged. Unset in a
+  // snapshot: version 0.
+  ZoneKeysRef keys = 9;
+
+  // settings replaces the zone's settings when set. Unset in an incremental
+  // update: unchanged. Unset in a snapshot: the defaults (served, no
+  // transfers, no NOTIFY accepted).
+  ZoneSettings settings = 10;
+}
+
+// ZoneSettings is how a node treats a zone beyond its records: secondary
+// zones (we transfer them from the customer's primaries) and zone transfers
+// to others (they are secondaries of ours).
+message ZoneSettings {
+  // expired marks a secondary zone whose primaries were unreachable for
+  // longer than the SOA expire time: the node answers SERVFAIL for it.
+  bool expired = 1;
+  // transfer_allow lists the addresses and networks (IP or CIDR, IPv4 or
+  // IPv6) that may transfer the zone (AXFR, IXFR) from the nodes, over TCP
+  // only. Empty: nobody.
+  repeated string transfer_allow = 2;
+  // transfer_key_name is the TSIG key (as stored: lower case, trailing dot)
+  // transfers must be signed with; the key itself comes from
+  // GetTransferKeys. Empty: no key required. The control plane's API always
+  // sets one; empty is for tests and private setups.
+  string transfer_key_name = 3;
+  // notify_from lists the source addresses (the zone's primaries) whose
+  // NOTIFY the node accepts and passes on with Notify. Empty: none.
+  repeated string notify_from = 4;
+}
+
+message ZoneKeysRef {
+  // 0: the control plane holds no keys for the zone (it is not signed, or
+  // signed with the node's own key files). Any other value identifies one key
+  // set: compare for equality only.
+  uint64 version = 1;
+}
+
+message ZoneKeysRequest {
+  // As in Zone.name.
+  repeated string zones = 1;
+}
+
+message ZoneKeysResponse {
+  // The current key set of every requested zone the node's pool serves; a
+  // zone it does not serve is left out.
+  repeated ZoneKeySet sets = 1;
+}
+
+// ZoneKeySet is what a node signs a zone with. The key-signing key stays in
+// the control plane: the node gets the active zone-signing key and the apex
+// RRsets that the KSK signs (DNSKEY, CDS, CDNSKEY), with their signatures.
+message ZoneKeySet {
+  string zone = 1;
+  // As in ZoneKeysRef. A set with version 0 or without zsk means unsigned.
+  uint64 version = 2;
+  SigningKey zsk = 3;
+  // TTL of the apex RRsets (and the original TTL in their RRSIGs).
+  uint32 apex_ttl = 4;
+  repeated ApexRRset apex = 5;
+}
+
+message SigningKey {
+  uint32 algorithm = 1;
+  uint32 flags = 2;
+  // The DNSKEY public key field.
+  bytes public_key = 3;
+  // The P-256 scalar (algorithm 13) or the Ed25519 seed (15).
+  bytes private_key = 4;
+}
+
+message ApexRRset {
+  // DNSKEY, CDS or CDNSKEY.
+  uint32 type = 1;
+  // Wire-format RDATA of each record.
+  repeated bytes rdatas = 2;
+  // Wire-format RDATA of the RRSIGs over the RRset, served as given.
+  repeated bytes rrsigs = 3;
+}
+
+message NotifyRequest {
+  // As in Zone.name.
+  string zone = 1;
+  // The serial of the SOA in the NOTIFY's answer section; 0 without one. A
+  // hint only: the control plane asks the primaries for the SOA either way.
+  uint32 serial = 2;
+  // source is the IP address the NOTIFY came from. The control plane trusts
+  // it: the node is authenticated with its certificate, and checked it
+  // against the zone's notify_from.
+  string source = 3;
+}
+
+message NotifyResponse {}
+
+message TransferKeysRequest {
+  // As in Zone.name.
+  repeated string zones = 1;
+}
+
+message TransferKeysResponse {
+  // The transfer key of every requested zone the node's pool serves that
+  // has one; other zones are left out.
+  repeated TransferKey keys = 1;
+}
+
+// TransferKey is a TSIG key (RFC 8945). Secrets go to nodes only through
+// GetTransferKeys, never through the change log, which the control plane
+// keeps in its database (like DNSSEC keys through GetZoneKeys).
+message TransferKey {
+  string zone = 1;
+  // As in ZoneSettings.transfer_key_name.
+  string name = 2;
+  // "hmac-sha256.", "hmac-sha384." or "hmac-sha512.".
+  string algorithm = 3;
+  // The raw secret, not base64.
+  bytes secret = 4;
+}
+
+message Record {
+  UpdateType update_type = 1;
+
+  string id = 2;
+  string name = 3;
+  uint32 type = 4;
+  uint32 ttl = 5;
+  string data = 6;
+  // A/AAAA (later ALIAS) members of a failover/weighted RRset. weight 0: no
+  // weight; when any record of the RRset has a weight, the node answers one
+  // record, picked at random by weight among the healthy ones. health_check
+  // names a HealthCheck; empty: always healthy. Unhealthy records are left
+  // out of answers unless every record of the RRset is unhealthy: then every
+  // record is a candidate again (fail open; a weighted RRset still answers
+  // one, picked by weight). A record with weight 0 in a weighted RRset is
+  // picked only when no candidate has a weight. Such RRsets are answered with
+  // their TTL capped at 60 seconds.
+  uint32 weight = 7;
+  string health_check = 8;
+}
+
+message NodeMeta {
+  string dns_version = 1;
+  Flags flags = 2;
+}
+
+// Feature flags
+message Flags {}
+
+message HeartbeatRequest {
+  string node_id = 1;
+  // The node's position in the change log; the control plane derives the
+  // node's replication lag from it.
+  uint64 seq = 2;
+}
+message HeartbeatResponse {
+  bool success = 1;
+}
+
+message PropagationStatusRequest {}
+
+message PropagationStatusResponse {
+  uint32 serial = 1;
+}
+
+// Times are histograms: count i is the events that took less than
+// 512 ns << i and, for i > 0, at least 512 ns << (i - 1); the last count
+// (i = 23, from about 2.1 s on) has no upper bound. Trailing zero counts are
+// left out. Histograms add up count by count, so the control plane can sum
+// them over nodes and minutes before reading percentiles off them.
+//
+// StatsReport carries query counters for whole minutes, oldest first. A node
+// sends every finished minute it has not had acknowledged yet (a bounded
+// number), so after an outage several buckets arrive at once. A bucket whose
+// minute is not after the last one stored for the node is a retry of a report
+// whose response got lost: the control plane skips it.
+message StatsReport {
+  string node_id = 1;
+  repeated StatsBucket buckets = 2;
+}
+
+message StatsBucket {
+  // Start of the minute, Unix seconds (a multiple of 60).
+  int64 minute = 1;
+  // Zones that got queries in this minute.
+  repeated ZoneStats zones = 2;
+  // Queries no served zone answered (refused, malformed, ...).
+  NodeStats node = 3;
+}
+
+message ZoneStats {
+  // As the node stores it: lower case, no trailing dot.
+  string zone = 1;
+  uint64 queries = 2;
+  // By result; they add up to queries.
+  uint64 answered = 3;  // NOERROR with answers
+  uint64 nodata = 4;    // NOERROR without answers (name exists, type not)
+  uint64 nxdomain = 5;
+  uint64 referral = 6;  // delegation to a child zone
+  uint64 servfail = 7;
+  uint64 other = 8;     // any other rcode
+  // By query type: type code -> count. 0 counts every type the node does
+  // not list separately.
+  map<uint32, uint64> qtypes = 9;
+  uint64 tcp = 10;
+  uint64 dnssec_ok = 11;
+  uint64 truncated = 12;
+  uint64 bytes_in = 13;
+  uint64 bytes_out = 14;
+  // How long the node took to answer: from parsing the query to the encoded
+  // response, including the upstream lookup of an ALIAS target. One count
+  // per query, so they add up to queries.
+  repeated uint64 answer_time = 15;
+}
+
+message NodeStats {
+  // Answered without a zone, by rcode.
+  uint64 refused = 1;   // no served zone, non-IN class, AXFR/IXFR, updates
+  uint64 formerr = 2;
+  uint64 notimp = 3;
+  uint64 other = 4;
+  // Not answered: unparsable packets, responses.
+  uint64 dropped = 5;
+  uint64 updates_forwarded = 6;
+  uint64 updates_failed = 7;
+  // Time to answer the queries counted above (refused ... other).
+  repeated uint64 answer_time = 8;
+  // From receiving an update to the control plane's answer (or giving up),
+  // one count per forward.
+  repeated uint64 update_forward_time = 9;
+  // Round trip of the heartbeats the control plane answered.
+  repeated uint64 control_plane_rtt = 10;
+  // The kernel's smoothed round trip time to the client of each TCP
+  // connection that sent a query, taken when the connection ends. The only
+  // client latency a node can see: a UDP query has no round trip.
+  repeated uint64 tcp_rtt = 11;
+}
+
+message StatsReportResponse {}

@@ -1,0 +1,176 @@
+---
+title: API
+description: The miggiDNS HTTP API. Tokens and scopes, errors, conventions and every route.
+---
+
+Everything in miggiDNS goes through one HTTP API on the control plane: accounts, zones,
+records, DNSSEC, TSIG keys, nodes, pools and stats. The dashboard uses it too.
+
+```bash
+curl -s https://cp.example.com/accounts/$ACCOUNT/zones \
+  -H "Authorization: Bearer miggidns_0b3345198977460f_…"
+```
+
+The API answers at the root and also under `/api` (`--api-prefix`), so `/accounts` and
+`/api/accounts` are the same route. The control plane speaks plain HTTP on port `8080`. Put a
+TLS proxy in front of it before it leaves the machine.
+
+## Tokens
+
+Every route except `GET /healthz` needs a token in the `Authorization` header:
+
+```http
+Authorization: Bearer miggidns_<id>_<secret>
+```
+
+A token works either in one account with a scope, or everywhere:
+
+| Token | Scope | May |
+| --- | --- | --- |
+| Account token | `read` | Read everything in its account |
+| | `write` | Also change zones, records, DNSSEC, TSIG keys, nodes, setup keys and pools |
+| | `admin` | Also manage the account's API tokens |
+| Instance admin token | | Everything in every account, plus accounts, shared pools, instance tokens, stats and usage |
+
+The control plane stores only a SHA-256 of each secret. The secret is shown once, when the
+token is made. `lastUsedAt` shows when a token was last used, to the minute.
+
+### Account tokens
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/tokens -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"deploy script","scope":"write"}'
+```
+
+```json
+{
+  "token": {
+    "id": "5f0c2a9e1b7d4c38",
+    "name": "deploy script",
+    "accountId": "dc4l8h6s8t492lc45b50",
+    "scope": "write",
+    "createdAt": "2026-11-27T10:00:00Z",
+    "lastUsedAt": null
+  },
+  "secret": "miggidns_5f0c2a9e1b7d4c38_…"
+}
+```
+
+`name` has 1 to 100 characters. Delete a token with
+`DELETE /accounts/{account}/tokens/{id}`; it stops working at once.
+
+### Instance admin tokens
+
+The first one comes from the command line: `miggidns-cp admin-token create`
+([Control plane](/miggidns/self-hosting/control-plane#the-first-admin-token)). With one, you
+can make more over the API:
+
+```bash
+curl -s -X POST $API/instance/tokens -H "Authorization: Bearer $ADMIN" \
+  -d '{"name":"backup admin"}'
+```
+
+## Accounts
+
+Accounts are made by an instance admin. Each gets its own pool.
+
+```bash
+# A new account with a generated id
+curl -s -X POST $API/accounts -H "Authorization: Bearer $ADMIN" -d '{"name":"Example"}'
+
+# Or under an id you choose: 201 when it is new, 200 when it exists
+curl -s -X PUT $API/accounts/customer-42 -H "Authorization: Bearer $ADMIN" \
+  -d '{"name":"Customer 42"}'
+```
+
+```json
+{
+  "id": "dc4l8h6s8t492lc45b50",
+  "name": "Example",
+  "createdAt": "2026-11-27T09:58:28.962349Z",
+  "updatedAt": "2026-11-27T09:58:28.962349Z",
+  "owner": null,
+  "logSeq": 1
+}
+```
+
+An id for `PUT` has 1 to 64 characters out of `a-z`, `0-9`, `_` and `-`, and starts with a
+letter or digit. `logSeq` is the head of the change log of the account's own pool.
+
+`GET /accounts` lists every account for an instance admin, and the token's own account for an
+account token. `DELETE /accounts/{account}` (instance admin) deletes the account with its
+zones, records, keys, tokens and its own pools with their nodes.
+
+## Conventions
+
+- Request bodies are JSON objects, whatever the `Content-Type`. Fields are camelCase.
+  Exceptions: the answer to creating a setup key (`setup_key`, `join_token`) and
+  `/instance/usage` are snake_case.
+- Times are RFC 3339 in UTC. A time that is not set is `null`.
+- Lists are JSON arrays, without paging.
+- Zone routes take the zone's name, in any case, with or without the trailing dot:
+  `/zones/example.com`. Other objects are addressed by id.
+- Answers to `DELETE` are `204` with no body, unless the route says otherwise.
+
+## Errors
+
+Errors are JSON with the message and the status:
+
+```json
+{ "error": { "message": "Zone not found", "status": 404 } }
+```
+
+| Status | When |
+| --- | --- |
+| `400` | The body is no JSON object (`invalid body`), or a value is wrong. The message says which |
+| `401` | No token, or a token that does not exist (`Not Authorized`) |
+| `403` | The token's scope or account does not allow it (`Forbidden`) |
+| `404` | The account, zone or other object does not exist. A path no route has answers `404 page not found` as plain text |
+| `409` | It clashes with what is there, such as a record next to a CNAME or a zone that exists |
+| `413` | The body is too large |
+| `503` | The database does not answer, or DNSSEC is not set up on the control plane |
+
+The account is checked before the scope: an unknown account is `404` for every token, a known
+one that the token may not use is `403`.
+
+## Routes
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET /healthz` | none | The control plane and its database are up |
+| **Accounts and tokens** | | |
+| `GET /accounts` | `read` | Accounts the token may see |
+| `POST /accounts` | instance | New account. Body `{"name"}` |
+| `GET /accounts/{account}` | `read` | One account |
+| `PUT /accounts/{account}` | instance | Create under this id, or rename. Body `{"name"}` optional |
+| `DELETE /accounts/{account}` | instance | Delete with everything in it |
+| `GET`, `POST /accounts/{account}/tokens` | `admin` | The account's API tokens; a new one |
+| `DELETE /accounts/{account}/tokens/{id}` | `admin` | Delete a token |
+| `GET`, `POST /instance/tokens` | instance | Instance admin tokens; a new one |
+| `DELETE /instance/tokens/{id}` | instance | Delete one |
+| **Zones and records** ([details](/miggidns/api/zones-and-records)) | | |
+| `GET`, `POST /accounts/{account}/zones` | `read`, `write` | Zones; a new zone |
+| `GET`, `DELETE /accounts/{account}/zones/{zone}` | `read`, `write` | One zone; delete it with its records |
+| `GET`, `POST /accounts/{account}/zones/{zone}/records` | `read`, `write` | Records; a new record |
+| `GET`, `PATCH`, `DELETE /accounts/{account}/zones/{zone}/records/{id}` | `read`, `write` | One record; change it; delete it |
+| **DNSSEC** ([details](/miggidns/dnssec#routes)) | | |
+| `GET`, `POST`, `DELETE /accounts/{account}/zones/{zone}/dnssec` | `read`, `write` | State; sign; turn off |
+| `POST /accounts/{account}/zones/{zone}/dnssec/check` | `write` | Look up the DS now |
+| `POST /accounts/{account}/zones/{zone}/dnssec/rollover` | `write` | Replace the ZSK now |
+| **TSIG keys** ([details](/miggidns/dynamic-updates#routes)) | | |
+| `GET`, `POST /accounts/{account}/tsig-keys` | `read`, `write` | Keys; a new key |
+| `GET`, `DELETE /accounts/{account}/tsig-keys/{id}` | `read`, `write` | One key; delete it |
+| **Nodes and pools** ([details](/miggidns/api/nodes-and-pools)) | | |
+| `GET /accounts/{account}/nodes` | `read` | Nodes of the account's own pools |
+| `PATCH`, `DELETE /accounts/{account}/nodes/{node}` | `write` | Set its location; revoke it |
+| `GET`, `POST /accounts/{account}/setup-keys` | `read`, `write` | Setup keys; a new one with its join token |
+| `GET`, `DELETE /accounts/{account}/setup-keys/{id}` | `read`, `write` | One setup key; delete it |
+| `GET /accounts/{account}/pools` | `read` | Pools the account may publish to |
+| `GET`, `POST /accounts/{account}/zones/{zone}/pools` | `read`, `write` | Where the zone is published; publish it |
+| `DELETE /accounts/{account}/zones/{zone}/pools/{pool}` | `write` | Take it out of a pool |
+| `/instance/pools/…` | instance | Shared pools, their nodes and setup keys ([Pools](/miggidns/self-hosting/pools#instance-routes)) |
+| **Stats** ([details](/miggidns/api/stats)) | | |
+| `GET /accounts/{account}/stats` | `read` | Queries to all the account's zones |
+| `GET /accounts/{account}/zones/{zone}/stats` | `read` | Queries to one zone |
+| `GET /instance/stats` | instance | All queries, and each node's own counters |
+| `GET /instance/usage` | instance | Zones and nodes per account and day |

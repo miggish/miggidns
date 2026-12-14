@@ -1,0 +1,215 @@
+---
+title: Dynamic updates
+description: Change records with RFC 2136 updates signed with TSIG keys, for Let's Encrypt DNS-01 challenges, mail servers and nsupdate.
+---
+
+Many tools change DNS records over DNS itself, with **RFC 2136 dynamic updates** signed with a
+**TSIG key**: ACME clients that solve DNS-01 challenges (certbot, lego, Traefik, acme.sh),
+mail servers that publish their DKIM keys (Stalwart), and BIND's `nsupdate`. miggiDNS takes
+these updates and applies them like a change made through the API.
+
+## How it works
+
+1. The client sends a signed UPDATE to one of your nodes on port 53.
+2. The node checks that it serves the zone, then forwards the message unchanged to the
+   control plane's update listener and passes the answer back.
+3. The control plane checks the signature and that the key may change the zone, applies the
+   update with the same [rules](/miggidns/records#rules) as the API, and raises the serial.
+4. The change goes to the nodes of the zone's pools, like any other change, within seconds.
+
+## Server setup
+
+On miggi this is already done. On your own servers:
+
+**Control plane:** turn on the update listener (UDP and TCP):
+
+```bash
+miggidns-cp start --dns-update-listen :8053
+# or MIGGIDNS_DNS_UPDATE_LISTEN=:8053
+```
+
+**Every node:** tell it where to forward updates, then restart it:
+
+```toml title="/etc/miggidns/miggidns.toml"
+update_forward = "cp.example.com:8053"
+```
+
+A node without `update_forward` answers updates with `NOTIMP`.
+
+<Callout type="warning" title="Keep the update port private">
+  Only the nodes need to reach the update listener. Clients talk to the nodes on port 53. Keep
+  the port behind a firewall or on a private network.
+</Callout>
+
+## Create a TSIG key
+
+In the dashboard under **TSIG keys**, or with the API (scope `write`):
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/tsig-keys -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"certbot on web1","zones":["example.com"]}'
+```
+
+```json
+{
+  "id": "b16bfd11-af4e-412e-92f7-15d3c377ade2",
+  "name": "certbot on web1",
+  "keyName": "k-b16bfd11af4e412e.tsig.miggidns",
+  "algorithm": "hmac-sha256",
+  "zones": ["example.com"],
+  "expiresAt": null,
+  "lastUsed": null,
+  "createdAt": "2026-11-27T09:58:43.034651Z",
+  "secret": "qNaOqNFYv2vwCD44igSJtH8Lvrxd+XmE6b7wRr7PKnc="
+}
+```
+
+| Field | |
+| --- | --- |
+| `name` | What the key is for. Required |
+| `zones` | The zones of the account the key may change. At least one |
+| `algorithm` | `hmac-sha256` (default), `hmac-sha384` or `hmac-sha512` |
+| `expiresAt` | Optional RFC 3339 time after which the key stops working |
+
+The client needs three values: the **key name** (`keyName`), the **algorithm** and the
+**secret** (base64). The secret is shown only in this answer. Key names are generated and
+unique across all accounts, so the key decides whose zone an update is for.
+
+Give each machine its own key with only the zones it needs. Deleting a key
+(`DELETE /accounts/{account}/tsig-keys/{id}`) refuses its updates from then on.
+
+## Test the key with nsupdate
+
+`nsupdate` comes with BIND (`dnsutils`, `bind9-dnsutils` or `bind-tools`):
+
+```bash
+nsupdate -y hmac-sha256:k-b16bfd11af4e412e.tsig.miggidns.:qNaOqNFYv2vwCD44igSJtH8Lvrxd+XmE6b7wRr7PKnc= <<'EOF'
+server ns1.example.net 53
+zone example.com
+update add _acme-challenge.example.com. 60 TXT "hello"
+send
+EOF
+
+dig +short TXT _acme-challenge.example.com @ns1.example.net
+# "hello"
+```
+
+Remove it again with `update delete _acme-challenge.example.com. TXT`. The record also shows
+up in the API and the dashboard, like any other.
+
+## Let's Encrypt
+
+With the **DNS-01** challenge, your ACME client puts a TXT record at
+`_acme-challenge.<domain>`, the CA looks it up, and the client removes it again. DNS-01 is the
+only challenge that can issue **wildcard certificates** (`*.example.com`), and it works for
+servers that are not reachable from the internet.
+
+The examples use the key from above and a node at `ns1.example.net` (`203.0.113.53`).
+
+### certbot
+
+Install the plugin (`python3-certbot-dns-rfc2136` in most distributions, or
+`pip install certbot-dns-rfc2136`) and write a credentials file:
+
+```ini title="/etc/letsencrypt/miggidns.ini"
+# certbot wants an IP address here, not a host name
+dns_rfc2136_server = 203.0.113.53
+dns_rfc2136_port = 53
+dns_rfc2136_name = k-b16bfd11af4e412e.tsig.miggidns.
+dns_rfc2136_secret = qNaOqNFYv2vwCD44igSJtH8Lvrxd+XmE6b7wRr7PKnc=
+dns_rfc2136_algorithm = HMAC-SHA256
+```
+
+```bash
+chmod 600 /etc/letsencrypt/miggidns.ini
+certbot certonly --dns-rfc2136 \
+  --dns-rfc2136-credentials /etc/letsencrypt/miggidns.ini \
+  -d example.com -d '*.example.com'
+```
+
+`certbot renew` reuses these settings.
+
+### lego and Traefik
+
+```bash
+export RFC2136_NAMESERVER=ns1.example.net:53
+export RFC2136_TSIG_KEY=k-b16bfd11af4e412e.tsig.miggidns.
+export RFC2136_TSIG_ALGORITHM=hmac-sha256.
+export RFC2136_TSIG_SECRET='qNaOqNFYv2vwCD44igSJtH8Lvrxd+XmE6b7wRr7PKnc='
+
+lego --email you@example.com --accept-tos --dns rfc2136 \
+  -d example.com -d '*.example.com' run
+```
+
+Traefik uses lego: set the same variables and `dnsChallenge.provider: rfc2136` on the
+certificate resolver.
+
+### acme.sh
+
+acme.sh calls `nsupdate`, which reads the key from a BIND key file:
+
+```text title="/etc/acme/miggidns.key"
+key "k-b16bfd11af4e412e.tsig.miggidns." {
+  algorithm hmac-sha256;
+  secret "qNaOqNFYv2vwCD44igSJtH8Lvrxd+XmE6b7wRr7PKnc=";
+};
+```
+
+```bash
+export NSUPDATE_SERVER=ns1.example.net
+export NSUPDATE_KEY=/etc/acme/miggidns.key
+export NSUPDATE_ZONE=example.com
+acme.sh --issue --dns dns_nsupdate -d example.com -d '*.example.com'
+```
+
+<Callout type="note" title="What is tested">
+  miggiDNS's test suite sends updates with `nsupdate` and checks the results. The certbot,
+  lego and acme.sh settings follow those clients' RFC 2136 support.
+</Callout>
+
+If the update works but validation fails, check the delegation with `dig NS example.com` and
+the zone's CAA records. With CAA records set, one of them must allow Let's Encrypt:
+
+```text
+@  CAA  0 issue "letsencrypt.org"
+```
+
+## What an update may change
+
+- Only records in the zones listed on the key. An update for another zone gets `NOTAUTH`.
+- Not the SOA, and not the NS records at the apex: an update leaves those alone, as RFC 2136
+  says.
+- Not `ALIAS` records, which have no wire format. Change them through the API.
+- Several TXT records can live at one name. The challenges for `example.com` and
+  `*.example.com` both use `_acme-challenge.example.com`, and deleting one by its value keeps
+  the other.
+- Prerequisites (RFC 2136 section 2.4) are checked against the zone as it is.
+
+An update that would break a [record rule](/miggidns/records#rules) is refused as a whole.
+
+The update listener also answers plain queries for the zones of valid keys, for the exact name
+and type asked. Stalwart reads the TXT records at a name this way before it replaces them.
+
+## Troubleshooting
+
+| Answer | Cause |
+| --- | --- |
+| `NOTIMP` | The node has no `update_forward` |
+| `REFUSED` | The update is not signed, the same signed message came twice, it touches an `ALIAS`, it breaks a record rule, or the node has 8 updates in flight already |
+| `NOTAUTH` with `BADKEY` | Unknown, deleted or expired key, or the client signs with another algorithm than the key's |
+| `NOTAUTH` with `BADSIG` | Wrong secret |
+| `NOTAUTH` with `BADTIME` | The client's clock is off by more than its fudge, or the fudge is above 300 seconds. Sync the clock with NTP |
+| `NOTAUTH` | The key does not cover the zone, or the node does not serve it |
+| `NOTZONE` | A record in the update is outside the zone |
+| `SERVFAIL` | The node could not reach the control plane, or the control plane failed. Its log says why |
+
+The control plane logs every refused update with the reason.
+
+## Routes
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET /accounts/{account}/tsig-keys` | `read` | All keys, oldest first, without secrets |
+| `POST /accounts/{account}/tsig-keys` | `write` | A new key, with its secret |
+| `GET /accounts/{account}/tsig-keys/{id}` | `read` | One key, without its secret |
+| `DELETE /accounts/{account}/tsig-keys/{id}` | `write` | Delete it |

@@ -1,0 +1,122 @@
+---
+title: Secondary DNS
+description: Serve a zone from your own primary server, or let your other servers copy a miggiDNS zone, with AXFR, IXFR, NOTIFY and TSIG.
+---
+
+Zone transfers work in both directions:
+
+| | miggiDNS is | You keep |
+| --- | --- | --- |
+| [Inbound](#miggidns-as-secondary) | **Secondary** | Your own primary, for example BIND or Knot. miggiDNS copies the zone and answers for it |
+| [Outbound](#miggidns-as-primary) | **Primary** | Other servers that copy the zone from miggiDNS |
+
+Both use **TSIG** keys (see [Dynamic updates](/miggidns/dynamic-updates#create-a-tsig-key)) to
+authenticate. A key made with an empty zone list (`"zones": []`) only signs transfers and may
+not update any zone.
+
+## miggiDNS as secondary
+
+Create the zone with `kind: "secondary"` and the addresses of your primaries:
+
+```bash
+curl -s -X POST $API/accounts/$ACCOUNT/zones -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"example.com","kind":"secondary",
+       "primaries":["198.51.100.1","[2001:db8::1]:5300"],"primaryKey":"<TSIG key id>"}'
+```
+
+A primary is an IP address with an optional port (default 53). It must be a **public**
+address. `primaryKey` is optional but recommended: the transfers are then TSIG-signed. On your
+primary, allow transfers to the nodes' addresses with the same key.
+
+In the dashboard, create the zone as **Secondary** on the **Secondary** page.
+
+### How it works
+
+- The control plane asks the primary for its SOA on the SOA's refresh and retry timers
+  (clamped to sensible bounds) and transfers when the serial is higher. It tries **IXFR** and
+  falls back to **AXFR**.
+- Have the primary send **NOTIFY** to the nodes' addresses to make this immediate. A NOTIFY
+  that reaches any node is passed on to the control plane.
+- `POST …/zones/{zone}/secondary/refresh` checks the primary now.
+- A new secondary zone is **expired** until its first transfer.
+- When no transfer succeeded for the SOA's **expire** time (at least one hour), the zone
+  expires: the nodes answer `SERVFAIL` for it until the next transfer works.
+
+```bash
+curl -s $API/accounts/$ACCOUNT/zones/example.com/secondary -H "Authorization: Bearer $TOKEN"
+```
+
+The state shows the primary's serial, the last check and success, the next check, when the
+zone expires, whether it has expired and the last error.
+
+### Rules
+
+- **Records are read-only.** The records API and imports answer `409`, a dynamic update gets
+  `REFUSED`. Change the zone at your primary.
+- Our apex NS records stay.
+- If you turn on [DNSSEC](/miggidns/dnssec), miggiDNS signs the zone with its own keys and
+  **drops the DNSSEC records** (DNSKEY, RRSIG, NSEC and so on) from your primary. Put the DS
+  of miggiDNS at the registrar, not the one of your primary.
+- `DELETE …/zones/{zone}/secondary` turns the zone into a normal primary zone and keeps its
+  records.
+
+## miggiDNS as primary
+
+Let your own servers (or another provider) copy a zone from miggiDNS:
+
+```bash
+curl -s -X PUT $API/accounts/$ACCOUNT/zones/example.com/transfers \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"allow":["198.51.100.0/24"],"key":"<TSIG key id>","notify":["198.51.100.7"]}'
+```
+
+| Field | |
+| --- | --- |
+| `allow` | Addresses or networks that may transfer the zone |
+| `key` | The TSIG key that must sign every transfer |
+| `notify` | Addresses that get a signed NOTIFY after each change. Public addresses only |
+
+- The nodes answer AXFR and IXFR over **TCP** only, from an address in `allow`, signed with
+  `key`. Everyone else, and UDP, gets `REFUSED`. IXFR always returns the full zone.
+- The control plane sends the NOTIFY about 5 seconds after a change, so the nodes have it.
+- Transfers carry the unsigned data: DNSSEC is signed by the nodes on the fly, so a secondary
+  does not get signatures. `ALIAS` records are sent as type 65401 (private use).
+- Limits: 2 transfers at once per source address, 8 per node, 10 per source per minute.
+- A TSIG key that a zone's transfer settings use cannot be deleted. `DELETE …/transfers`
+  turns transfers off.
+
+On the receiving server (BIND):
+
+```text
+key "xfer" { algorithm hmac-sha256; secret "<the key's secret>"; };
+zone "example.com" {
+  type secondary;
+  primaries { <node address> key "xfer"; };
+};
+```
+
+## Routes
+
+| Route | Scope |
+| --- | --- |
+| `GET, PUT, DELETE /accounts/{a}/zones/{z}/secondary`, `POST …/secondary/refresh` | `read` / `write` |
+| `GET, PUT, DELETE /accounts/{a}/zones/{z}/transfers` | `read` / `write` |
+
+The miggi API has them as `/v1/zones/{zone}/secondary` and `/v1/zones/{zone}/transfers`, with
+`zones:read` and `zones:write`, snake_case fields (`primary_key`) and the TSIG key routes
+`/v1/tsig-keys`.
+
+With the `miggi` CLI:
+
+```bash
+miggi tsig-keys create xfer                  # prints the secret once; use --zone to let it update zones
+miggi zones create example.com --secondary --primary 198.51.100.1 --key xfer
+miggi secondary example.com show
+miggi secondary example.com set --primary 198.51.100.1 --primary 198.51.100.2 --key xfer
+miggi secondary example.com refresh
+miggi secondary example.com remove           # becomes a primary zone, records stay
+
+miggi transfers example.com set --allow 198.51.100.0/24 --key xfer --notify 198.51.100.7
+miggi transfers example.com show
+miggi transfers example.com remove
+```

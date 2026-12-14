@@ -1,0 +1,31 @@
+$ORIGIN example.com.
+$TTL 86400
+; SOA Records
+@	3600	IN	SOA	hydrogen.ns.hetzner.com. dns.hetzner.com. 2026112801 86400 10800 3600000 3600
+; NS Records
+@		IN	NS	helium.ns.hetzner.de.
+@		IN	NS	hydrogen.ns.hetzner.com.
+@		IN	NS	oxygen.ns.hetzner.com.
+; MX Records
+@		IN	MX	10 mail
+@		IN	MX	20 mail.backup.example.net.
+; A Records
+@		IN	A	203.0.113.7
+mail		IN	A	203.0.113.25
+www	3600	IN	A	203.0.113.7
+*.dev	300	IN	A	203.0.113.8
+; AAAA Records
+@		IN	AAAA	2001:db8:1::7
+mail		IN	AAAA	2001:db8:1::25
+; CNAME Records
+ftp		IN	CNAME	www
+autoconfig		IN	CNAME	mail.example.com.
+; TXT Records
+@		IN	TXT	"v=spf1 mx a -all"
+_dmarc		IN	TXT	"v=DMARC1; p=reject"
+; SRV Records
+_submission._tcp	IN	SRV	0 1 587 mail
+; CAA Records
+@		IN	CAA	0 issue "letsencrypt.org"
+; TLSA Records
+_25._tcp.mail	IN	TLSA	3 1 1 2BB183AF0E0F4FF10D4BB0E1AEE4F7F3DF6C4B6D18F7F37BD3BB56A7B1E0C0D1

@@ -1,0 +1,57 @@
+[package]
+name = "miggidns-api"
+description = "Types and a typed client for the miggidns control plane's HTTP API"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[features]
+default = []
+# The typed HTTP client (hyper, rustls with ring, tokio).
+client = [
+    "dep:bytes",
+    "dep:http",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-rustls",
+    "dep:hyper-util",
+    "dep:percent-encoding",
+    "dep:rustls",
+    "dep:rustls-native-certs",
+    "dep:rustls-pki-types",
+    "dep:thiserror",
+    "dep:tokio",
+    "dep:webpki-roots",
+]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+time = { workspace = true, features = ["serde", "parsing", "formatting"] }
+
+bytes = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
+http-body-util = { workspace = true, optional = true }
+hyper = { workspace = true, features = ["client", "http1", "http2"], optional = true }
+hyper-rustls = { workspace = true, features = ["http1", "http2", "ring", "tls12", "logging"], optional = true }
+hyper-util = { workspace = true, features = ["client-legacy", "http1", "http2", "tokio"], optional = true }
+percent-encoding = { workspace = true, optional = true }
+rustls = { workspace = true, features = ["ring", "std", "tls12", "logging"], optional = true }
+rustls-native-certs = { workspace = true, optional = true }
+rustls-pki-types = { workspace = true, features = ["std"], optional = true }
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["time"], optional = true }
+webpki-roots = { workspace = true, optional = true }
+
+[dev-dependencies]
+# An HTTPS server (HTTP/1.1 and HTTP/2) for the client's TLS test.
+hyper = { workspace = true, features = ["server", "http1", "http2"] }
+hyper-util = { workspace = true, features = ["server-auto", "tokio", "http1", "http2"] }
+rcgen = { workspace = true, features = ["ring", "pem"] }
+tokio-rustls = { workspace = true, features = ["ring"] }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }

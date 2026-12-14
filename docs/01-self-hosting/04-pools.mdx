@@ -1,0 +1,154 @@
+---
+title: Pools
+description: Own pools and shared pools, which zones they serve, and how to run nameservers for many accounts.
+---
+
+A **pool** is a group of nodes that serve the same zones. A node joins exactly one pool, and
+serves every zone that is active in it. A zone can be published to several pools.
+
+| Pool | Who manages its nodes | Serves |
+| --- | --- | --- |
+| **Own pool** | The account. Every account gets one when it is created | That account's zones |
+| **Shared pool** | Instance admins | The zones of every account that publishes to it |
+
+For DNS for yourself, the account's own pool is all you need. Shared pools are for running
+one set of nameservers for many accounts, as miggi does.
+
+## Where a new zone goes
+
+A new zone is published to:
+
+1. the account's own pool, and
+2. the instance's **default pool**: the one `--default-pool` names, or, without it, the only
+   shared pool if there is exactly one. With several shared pools and no default, new zones go
+   to none of them.
+
+An account can publish a zone to more pools, and take it out of one:
+
+```bash
+# The pools this account may publish to: its own first, then the shared ones
+curl -s $API/accounts/$ACCOUNT/pools -H "Authorization: Bearer $TOKEN"
+
+# Publish example.com to another pool
+curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/pools \
+  -H "Authorization: Bearer $TOKEN" -d '{"poolId":"dc4l8h6s8t492lc45b5g"}'
+
+# Where example.com is published, and its state there
+curl -s $API/accounts/$ACCOUNT/zones/example.com/pools -H "Authorization: Bearer $TOKEN"
+# [{"poolId":"…","poolName":"Example","shared":false,"state":"active"}]
+
+# Take it out of a pool; its nodes drop it
+curl -s -X DELETE $API/accounts/$ACCOUNT/zones/example.com/pools/$POOL \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+When a zone is published, the pool's change log gets the zone with all its records, and the
+pool's nodes serve it from then on. Taking a zone out of every pool leaves it in the control
+plane, served by no node.
+
+<Callout type="warning" title="One zone per name in a shared pool">
+  A shared pool serves each name for one zone only. If another account already has
+  `example.com` active there, publishing a second `example.com` answers `409`. A zone that
+  nests with another account's zone (`shop.example.com` and `example.com`, either way round) is
+  refused the same way. Creating a zone does this check for the default pool, so it can answer
+  `409` too. Zones of one account may nest.
+</Callout>
+
+## Nameservers
+
+A pool has a list of `nameservers`: the host names its nodes answer to, such as
+`ns1.example.net`. At most 8, host names only. They are stored in lower case without the
+trailing dot. A zone's nameservers are the union of the names of the pools it is published
+to, shared pools first, and a new zone gets one apex `NS` record (TTL `86400`) for each
+([Nameservers](/miggidns/nameservers)). With no names on any of its pools, a new zone gets
+no `NS` records.
+
+An instance admin sets them on a shared pool, an account member with write access on the account's own pool.
+`name` is optional in both:
+
+```bash
+curl -s -X PATCH $API/instance/pools/$POOL -H "Authorization: Bearer $ADMIN" \
+  -d '{"nameservers":["ns1.example.net","ns2.example.net"]}'
+
+curl -s -X PATCH $API/accounts/$ACCOUNT/pools/$POOL -H "Authorization: Bearer $TOKEN" \
+  -d '{"nameservers":["ns1.example.net","ns2.example.net"]}'
+```
+
+The pool objects, and the zones' pool lists, show `nameservers`.
+
+**Backfill.** When the names of a pool are set or changed, and once when the control plane
+starts, every zone published to the pool that has **no** apex `NS` record gets the records.
+A zone with any apex `NS` record is never touched. `--apex-ns-backfill` on the control
+plane turns this on (`on`, the default), only logs what it would do (`dry-run`), or off
+(`off`). See [Control plane](/miggidns/self-hosting/control-plane#start).
+
+## Pool health
+
+Lists of pools show how their nodes are doing, without naming them:
+
+```json
+{"id":"…","name":"Example","logSeq":13,"shared":false,
+ "health":{"nodes":2,"online":2,"inSync":2}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `logSeq` | The head of the pool's change log |
+| `health.nodes` | Nodes in the pool |
+| `health.online` | Nodes seen within the last minute |
+| `health.inSync` | Online nodes that have every change of the pool's log |
+
+A node's own `syncedSeq` (in `GET /accounts/{account}/nodes`) is the last change it applied.
+`logSeq` minus `syncedSeq` is how far behind it is.
+
+## Run shared nameservers
+
+All of this needs an instance admin token.
+
+**1. Create a shared pool:**
+
+```bash
+curl -s -X POST $API/instance/pools -H "Authorization: Bearer $ADMIN" \
+  -d '{"name":"anycast"}'
+# {"id":"dc4l…","name":"anycast","logSeq":…,"createdAt":"…","updatedAt":"…"}
+```
+
+**2. Make it the default** for new zones, so every account's new zones land on it. Either
+start the control plane with `--default-pool <id>`, or keep it the only shared pool.
+
+**3. Add nodes.** Make a setup key for the pool and register nodes with its join token, as in
+[Nodes](/miggidns/self-hosting/nodes#register):
+
+```bash
+curl -s -X POST $API/instance/pools/$POOL/setup-keys -H "Authorization: Bearer $ADMIN" \
+  -d '{"name":"anycast nodes","expires":86400,"limit":0}'
+```
+
+**4. Publish existing zones.** Zones created before the pool existed are not moved. Publish
+them with `POST /accounts/{account}/zones/{zone}/pools`.
+
+### Turn an account's pool into a shared one
+
+If you started with one account and its own nodes, hand its pool over to the instance. The
+nodes, the change log and the zones in it stay as they are, so the nodes notice nothing:
+
+```bash
+curl -s -X POST $API/instance/pools/promote -H "Authorization: Bearer $ADMIN" \
+  -d '{"poolId":"dc4l8h6s8t492lc45b5g","name":"anycast"}'
+```
+
+From then on only instance admins manage those nodes. An account left without a pool gets a
+new, empty one.
+
+### Instance routes
+
+| Route | What it does |
+| --- | --- |
+| `GET /instance/pools` | Shared pools with health and the number of active zones |
+| `POST /instance/pools` | A new, empty shared pool. Body: `{"name"}` |
+| `PATCH /instance/pools/{pool}` | Rename it or set its nameservers. Body: `{"name"}`, `{"nameservers"}` or both |
+| `POST /instance/pools/promote` | Hand an account's pool over. Body: `{"poolId","name"}`; an empty name keeps it |
+| `GET /instance/pools/{pool}/nodes` | Its nodes |
+| `PATCH`, `DELETE /instance/pools/{pool}/nodes/{node}` | Set a node's location, or revoke it |
+| `GET`, `POST /instance/pools/{pool}/setup-keys` | Its setup keys, or a new one with its join token |
+| `DELETE /instance/pools/{pool}/setup-keys/{id}` | Delete a setup key |

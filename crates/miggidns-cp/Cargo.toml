@@ -1,0 +1,52 @@
+[package]
+name = "miggidns-cp"
+description = "The miggidns control plane: accounts, zones and records over HTTP, nodes kept in sync over mTLS gRPC"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[[bin]]
+name = "miggidns-cp"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true, features = ["json", "tokio", "http1", "http2"] }
+clap = { workspace = true, features = ["derive", "env"] }
+miggidns-api.workspace = true
+base64.workspace = true
+hyper = { workspace = true, features = ["server", "http1", "http2"] }
+hyper-util = { workspace = true, features = ["server-auto", "tokio", "http1", "http2"] }
+libc.workspace = true
+miggidns-dns.workspace = true
+prost.workspace = true
+rcgen = { workspace = true, features = ["ring", "pem", "x509-parser"] }
+ring.workspace = true
+socket2.workspace = true
+rustls ={ workspace = true, features = ["ring", "std", "logging"] }
+rustls-pki-types = { workspace = true, features = ["std"] }
+sea-orm = { workspace = true, features = ["runtime-tokio-rustls", "sqlx-postgres", "macros", "with-time", "with-uuid"] }
+sea-orm-migration = { workspace = true, features = ["runtime-tokio-rustls", "sqlx-postgres"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs"] }
+tokio-rustls = { workspace = true, features = ["ring", "logging"] }
+tokio-stream = { workspace = true, features = ["sync"] }
+tonic = { workspace = true, features = ["server", "router", "codegen", "tls-ring"] }
+tonic-prost.workspace = true
+tower.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["fmt", "std", "env-filter", "ansi"] }
+x509-parser.workspace = true
+
+[build-dependencies]
+tonic-prost-build.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+time = { workspace = true, features = ["macros"] }

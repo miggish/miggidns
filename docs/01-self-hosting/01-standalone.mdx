@@ -1,0 +1,180 @@
+---
+title: Standalone node
+description: Run one miggiDNS node without a control plane and manage its zones from the command line.
+---
+
+A standalone node is a miggiDNS node (`miggidns`) without a control plane. You manage its zones
+on the machine with `miggidns zone` and `miggidns record`. They write the node's SQLite
+database, and a running node serves each change within a second or two. Every change raises the
+zone's serial.
+
+It answers like a node of a control plane: UDP and TCP, EDNS, NSID, ALIAS records, and online
+DNSSEC signing with key files. What it does not have: the HTTP API, accounts, pools, health
+checks, dynamic updates, zone transfers to secondaries and secondary zones. For those, run a
+[control plane](/miggidns/self-hosting/control-plane) with edge nodes.
+
+## Install
+
+Take the static binary for your machine from a
+[release](https://github.com/miggish/miggidns/releases) (`miggidns-x86_64-linux-musl` or
+`miggidns-aarch64-linux-musl`), or build it with `cargo build --release --locked -p miggidns-node`
+(Rust stable and `protoc`). Then create the user it runs as:
+
+```bash
+install -m 0755 miggidns-x86_64-linux-musl /usr/local/bin/miggidns
+useradd --system --user-group --home-dir /var/lib/miggidns --no-create-home \
+  --shell /usr/sbin/nologin miggidns
+install -d -o miggidns -g miggidns -m 0700 /var/lib/miggidns
+```
+
+## Configure
+
+Set `mode = "standalone"` in `/etc/miggidns/miggidns.toml`. Give `db` and `keys` as absolute
+paths, so that the commands and the service use the same files wherever you run them:
+
+```toml title="/etc/miggidns/miggidns.toml"
+mode = "standalone"
+id = "ns1.example.net"
+listen = ["192.0.2.53:53", "[2001:db8::53]:53"]
+db = "/var/lib/miggidns/dns.db"
+keys = "/var/lib/miggidns/keys"
+soa_mname = "ns1.example.net."
+soa_rname = "hostmaster@example.net"
+```
+
+```bash
+install -d -o root -g miggidns -m 0750 /etc/miggidns
+install -o root -g miggidns -m 0640 miggidns.toml /etc/miggidns/
+miggidns check
+# /etc/miggidns/miggidns.toml: OK, mode standalone, id "ns1.example.net", listen 192.0.2.53:53 [2001:db8::53]:53, db /var/lib/miggidns/dns.db, dnssec key files off
+```
+
+Every key is in the [node's config](/miggidns/self-hosting/nodes#configure). The node builds
+each zone's SOA from `soa_mname`, `soa_rname` and `negative_ttl`; `register`, `state` and
+`management_url` are not used. Leave `update_forward` empty, so dynamic updates answer `NOTIMP`.
+
+Run it with the systemd unit of the release (`miggidns.service`), as on an
+[edge node](/miggidns/self-hosting/nodes#run-it-as-a-service):
+
+```bash
+install -m 0644 miggidns.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now miggidns
+```
+
+Commands that change zones wait for each other (up to 10 seconds), so two at once cannot both
+pass the checks.
+Run the zone and record commands as the service user, so the database stays its own:
+
+```bash
+alias miggidns='runuser -u miggidns -- miggidns'
+```
+
+## Zones
+
+```bash
+miggidns zone add example.com --ns ns1.example.net --ns ns2.example.net
+# + example.com.	86400	IN	NS	ns1.example.net.
+# + example.com.	86400	IN	NS	ns2.example.net.
+# example.com.: added, serial 2026121400
+```
+
+| Command | What it does |
+| --- | --- |
+| `zone add <zone> [--ns <name>]...` | Add a zone. Each `--ns` adds an apex `NS` record (TTL 86400) |
+| `zone remove <zone>` | Remove a zone and all its records |
+| `zone list` | Every zone's SOA, one line each |
+| `zone import <zone> <file>` | Read a zone file (`-` reads standard input) into a zone; see [Zone files](#zone-files) |
+| `zone export <zone>` | Print the zone as a zone file, with the SOA the node serves |
+
+The serial has the form `YYYYMMDDnn`: today's date and a counter, as on the control plane.
+
+## Records
+
+A record is either one zone-file line in quotes, or its fields as separate words:
+
+```bash
+miggidns record add example.com 'www 300 IN A 192.0.2.10'
+miggidns record add example.com www AAAA 2001:db8::10 --ttl 300
+miggidns record add example.com mail MX 10 mx.example.net.
+miggidns record add example.com -- @ TXT v=spf1 mx -all
+```
+
+| Command | What it does |
+| --- | --- |
+| `record add <zone> <record>` | Add a record. Without a TTL it takes the TTL of the RRset it joins, else 3600; `--ttl` gives one |
+| `record remove <zone> <record>` | Remove a record by name, type and data. With only name and type, remove the whole RRset |
+| `record list <zone>` | Every record of the zone, one zone-file line each |
+
+Names follow zone-file rules:
+
+- `www` and `@` are relative to the zone.
+- A name with a trailing dot (`mx.example.net.`) is absolute.
+- A name without one is relative even when it has dots: `mx.example.net` in `example.com` is
+  `mx.example.net.example.com.`. The command warns when a target looks like that.
+
+As separate words, the data of a `TXT` record becomes one string: `TXT v=spf1 mx -all` is
+`"v=spf1 mx -all"`. In a quoted line, quote the string yourself, as in a zone file. Words that
+start with `-` need `--` before the record, as in the last example.
+
+A `;` outside quotes starts a comment in a zone file, so the commands refuse it: put data that
+holds one in double quotes, as in `'@ CAA 0 issue "letsencrypt.org; validationmethods=dns-01"'`.
+A TTL that differs from the rest of its RRset gives a warning: resolvers expect one TTL per
+RRset.
+
+Records are checked as the control plane checks them: a `CNAME` stands alone and not at the
+apex, a record already there is refused, and the data must fit the type. See
+[Records](/miggidns/records) for the types.
+
+## Zone files
+
+```bash
+miggidns zone import example.com - --dry-run < example.com.zone
+# + api.example.com.	60	IN	AAAA	2001:db8::1
+# example.com.: 1 to add, 0 to change, 0 to remove, 6 unchanged (dry run, nothing written)
+miggidns zone import example.com - < example.com.zone
+miggidns zone export example.com > example.com.zone
+```
+
+The commands run as the service user, so give the file on standard input (`-`): the shell opens
+it, not the service user. An import works on RRsets. Each RRset in the file replaces the zone's RRset of the same name and
+type; RRsets the file does not have stay, unless you add `--replace`. The file's SOA and DNSSEC
+records are skipped, since the node makes its own. The file's apex `NS` records are imported;
+with `--replace`, the zone keeps its apex `NS` records when the file has none. An import into a
+zone the node does not have adds it. `--dry-run` shows the changes and writes nothing.
+
+## DNSSEC
+
+A standalone node signs a zone online when the `keys` directory has a key for it and
+`dnssec = true`. One key per zone signs everything (KSK and ZSK in one), as BIND key files named
+`<zone>.key` and `<zone>.private`, algorithm 13 (ECDSAP256SHA256) or 15 (ED25519):
+
+```bash
+install -d -o miggidns -g miggidns -m 0700 /var/lib/miggidns/keys
+cd /var/lib/miggidns/keys
+dnssec-keygen -a ECDSAP256SHA256 -f KSK example.com
+# Kexample.com.+013+12345: writes Kexample.com.+013+12345.key and .private
+mv Kexample.com.+013+*.key example.com.key
+mv Kexample.com.+013+*.private example.com.private
+chown miggidns:miggidns example.com.* && chmod 0600 example.com.*
+```
+
+Then set `dnssec = true` in the config and restart the node (`systemctl restart miggidns`): the
+node reads that setting at start. After that, a key added for another zone is picked up within a
+minute; a replaced or removed one at the next start.
+
+Give the zone's DS record to the parent zone, at your registrar. This reads the key from the node
+and prints the DS:
+
+```bash
+dig @192.0.2.53 +noall +answer example.com DNSKEY | dnssec-dsfromkey -a SHA-256 -f - example.com
+```
+
+Negative answers are signed with compact NSEC records (one per answer), so the node needs no
+precomputed NSEC chain.
+
+<Callout type="warning" title="A new database">
+  Start a standalone node on a new database, not on the one of a former edge node. That one
+  keeps the control plane's DNSSEC signatures, which expire, and the last health check
+  results, which no longer change.
+</Callout>
