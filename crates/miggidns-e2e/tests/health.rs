@@ -6,7 +6,7 @@
 //! restarted node keeping the decided state without the control plane.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
@@ -664,10 +664,22 @@ async fn weighted_answers() {
             .unwrap();
     }
     let node = &nodes[0];
+    // Synced once both records have been answered: each answer is one
+    // record, and anything else (REFUSED before the zone arrives) is not
+    // an address.
     let deadline = Instant::now() + Duration::from_secs(30);
-    while answers(node, "w.example.com").await.is_empty() {
-        assert!(Instant::now() < deadline, "the node never answered");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut seen = BTreeSet::new();
+    while seen.len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the node never answered both records: {seen:?}"
+        );
+        let got = node.answer("w.example.com").await;
+        if got == "192.0.2.10" || got == "192.0.2.11" {
+            seen.insert(got);
+        } else {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
     for _ in 0..400 {
