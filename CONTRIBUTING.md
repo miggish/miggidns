@@ -71,4 +71,5 @@ cryptographic signature.
 
 Contributions are licensed under the
 [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`), as the
-rest of miggiDNS.
+rest of miggiDNS. Contributions to `crates/miggidns-api` are licensed under
+`MIT OR Apache-2.0`, as that crate.

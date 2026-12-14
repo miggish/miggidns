@@ -163,3 +163,9 @@ miggiDNS is free software: you can redistribute it and/or modify it under the
 terms of the [GNU Affero General Public License, version 3](LICENSE), as
 published by the Free Software Foundation (`AGPL-3.0-only`). It comes without
 any warranty; see the license for details.
+
+The API crate [`miggidns-api`](crates/miggidns-api) (types and client for the
+control plane's HTTP API) is licensed under either of
+[Apache License, Version 2.0](crates/miggidns-api/LICENSE-APACHE) or
+[MIT license](crates/miggidns-api/LICENSE-MIT) at your option
+(`MIT OR Apache-2.0`), so that clients of any license can use it.
