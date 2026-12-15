@@ -429,8 +429,15 @@ fn unix_now() -> Duration {
         .unwrap_or_default()
 }
 
+/// How long the last report on stop may take: an unreachable control plane
+/// must not hold up a shutdown or a handover.
+const STOP_REPORT_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Sends a bucket at the end of every minute until stop. What the control
-/// plane did not acknowledge goes again with the next one.
+/// plane did not acknowledge goes again with the next one, and once more on
+/// stop. The minute in progress is not sent on stop: the control plane
+/// skips buckets for minutes up to the last one it stored, and the process
+/// that serves on after a handover reports that minute.
 pub async fn report(
     mut cp: ControlPlaneServiceClient<Channel>,
     node_id: String,
@@ -443,37 +450,44 @@ pub async fn report(
         let now = unix_now();
         let next = (now.as_secs() / 60 + 1) * 60;
         let wait = Duration::from_secs(next) - now;
-        tokio::select! {
-            _ = tokio::time::sleep(wait) => {}
-            _ = stop.changed() => return,
-        }
-        // The minute that just ended. Should the clock have jumped, the
-        // counts go to the minute we wake up in, which keeps buckets in order.
-        let minute = (unix_now().as_secs() / 60 * 60) as i64 - 60;
-        let c = stats.take();
+        let stopping = tokio::select! {
+            _ = tokio::time::sleep(wait) => false,
+            _ = stop.changed() => true,
+        };
         if unsupported {
+            if stopping {
+                return;
+            }
+            stats.take();
             continue;
         }
-        if pending.back().is_some_and(|b| b.minute >= minute) {
-            // The clock went back: add to the newest bucket instead.
-            let b = pending.back_mut().unwrap();
-            let mut merged = bucket(b.minute, c);
-            merge_into(b, &mut merged);
-        } else if !c.zones.is_empty() || !c.node.is_zero() {
-            pending.push_back(bucket(minute, c));
+        // The minute that just ended. Should the clock have jumped, the
+        // counts go to the minute we wake up in, which keeps buckets in
+        // order.
+        if !stopping {
+            let minute = (unix_now().as_secs() / 60 * 60) as i64 - 60;
+            collect(&mut pending, minute, stats.take());
         }
         while pending.len() > MAX_PENDING_MINUTES {
             pending.pop_front();
             warn!(node_id = %node_id, "Dropping query stats older than {MAX_PENDING_MINUTES} minutes; control plane unreachable");
         }
         if pending.is_empty() {
+            if stopping {
+                return;
+            }
             continue;
         }
         let req = pb::StatsReport {
             node_id: node_id.clone(),
             buckets: pending.iter().cloned().collect(),
         };
-        match tokio::time::timeout(Duration::from_secs(10), cp.report_stats(req)).await {
+        let timeout = if stopping {
+            STOP_REPORT_TIMEOUT
+        } else {
+            Duration::from_secs(10)
+        };
+        match tokio::time::timeout(timeout, cp.report_stats(req)).await {
             Ok(Ok(_)) => pending.clear(),
             Ok(Err(e)) if e.code() == tonic::Code::Unimplemented => {
                 info!(node_id = %node_id, "Control plane does not take query stats; not reporting them until restart");
@@ -487,6 +501,25 @@ pub async fn report(
                 debug!(node_id = %node_id, buckets = pending.len(), "Query stats not sent: timeout; retrying next minute")
             }
         }
+        if stopping {
+            if !pending.is_empty() {
+                warn!(node_id = %node_id, buckets = pending.len(), "Stopping: query stats not sent");
+            }
+            return;
+        }
+    }
+}
+
+/// Adds a minute's counts to the buckets to send.
+fn collect(pending: &mut VecDeque<pb::StatsBucket>, minute: i64, c: Counts) {
+    if let Some(b) = pending.back_mut()
+        && b.minute >= minute
+    {
+        // The clock went back: add to the newest bucket instead.
+        let mut merged = bucket(b.minute, c);
+        merge_into(b, &mut merged);
+    } else if !c.zones.is_empty() || !c.node.is_zero() {
+        pending.push_back(bucket(minute, c));
     }
 }
 
@@ -639,6 +672,30 @@ mod tests {
 
         let c = st.take();
         assert!(c.zones.is_empty() && c.node.is_zero());
+    }
+
+    /// A minute is a bucket of its own after the one before; an empty
+    /// minute adds none, an earlier one (clock gone back) joins the newest
+    /// bucket.
+    #[test]
+    fn collect_minutes() {
+        let st = Stats::default();
+        let s = st.shard();
+        let mut pending = VecDeque::new();
+        s.zone("a.com", &q(rtype::A, Outcome::Answered));
+        collect(&mut pending, 60, st.take());
+        collect(&mut pending, 120, st.take());
+        assert_eq!(pending.len(), 1);
+        s.zone("a.com", &q(rtype::A, Outcome::Answered));
+        collect(&mut pending, 120, st.take());
+        assert_eq!(
+            pending.iter().map(|b| b.minute).collect::<Vec<_>>(),
+            [60, 120]
+        );
+        s.zone("a.com", &q(rtype::A, Outcome::Answered));
+        collect(&mut pending, 60, st.take());
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[1].zones[0].queries, 2);
     }
 
     #[test]
