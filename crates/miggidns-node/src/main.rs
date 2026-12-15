@@ -10,6 +10,7 @@ mod cookie;
 mod db;
 mod dnssec;
 mod engine;
+mod handover;
 mod health;
 mod identity;
 mod notify;
@@ -18,6 +19,7 @@ mod standalone;
 mod state;
 mod stats;
 mod sync;
+mod systemd;
 mod transfer;
 mod zone;
 
@@ -33,7 +35,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 #[derive(Parser)]
 #[command(name = "miggidns", about = "miggidns DNS node", version = sync::version_static())]
@@ -50,6 +52,14 @@ struct Cli {
 enum Command {
     /// Serve DNS from the local zone database
     Start(StartArgs),
+    /// Replace the running node with the binary at its path, without a
+    /// query going unanswered: the new process takes over the listening
+    /// sockets, then the old one exits
+    Upgrade {
+        /// the new binary, installed at the path the node runs from
+        #[arg(long, value_name = "PATH")]
+        binary: PathBuf,
+    },
     /// Register this node with the control plane and store its identity
     Register(RegisterArgs),
     /// Check the config file and print what it sets
@@ -191,11 +201,25 @@ fn run(cli: &Cli) -> Result<(), String> {
         .clone()
         .unwrap_or_else(|| config::DEFAULT_PATH.into());
     let cfg = match &cli.cmd {
-        Command::Start(_) => {
+        Command::Start(a) => {
+            // Started by a handover, the old process learns why this one
+            // does not serve.
+            let mut successor = handover::Successor::from_env()?;
+            let res = run_start(cli, a, &mut successor);
+            if let (Err(e), Some(s)) = (&res, successor.as_mut()) {
+                s.fail(e);
+            }
+            return res;
+        }
+        Command::Upgrade { binary } => {
             let Some(c) = config::open(cli.config.as_deref(), true)? else {
                 unreachable!("a required config is never missing")
             };
-            c
+            println!(
+                "{}",
+                handover::upgrade(binary, &path, &state_dir(&c.state))?
+            );
+            return Ok(());
         }
         // Registers on the defaults without a config file.
         Command::Register(_) => config::open(cli.config.as_deref(), false)?.unwrap_or_default(),
@@ -233,19 +257,9 @@ fn run(cli: &Cli) -> Result<(), String> {
             return zone_command(&c, &path, &cli.cmd);
         }
     };
-    let level = cfg.level()?;
-    tracing_subscriber::fmt()
-        .with_max_level(level)
-        .with_ansi(false)
-        .with_target(false)
-        .with_writer(std::io::stdout)
-        .init();
+    init_log(&cfg)?;
 
     match &cli.cmd {
-        Command::Start(a) => {
-            cfg.validate()?;
-            start(&cfg, a)
-        }
         Command::Register(a) => {
             if cfg.mode()? == config::Mode::Standalone {
                 return Err(format!(
@@ -255,8 +269,35 @@ fn run(cli: &Cli) -> Result<(), String> {
             }
             register(&cfg, a)
         }
-        Command::Check | Command::Zone(_) | Command::Record(_) => unreachable!(),
+        Command::Start(_)
+        | Command::Upgrade { .. }
+        | Command::Check
+        | Command::Zone(_)
+        | Command::Record(_) => unreachable!(),
     }
+}
+
+fn init_log(cfg: &config::Config) -> Result<(), String> {
+    tracing_subscriber::fmt()
+        .with_max_level(cfg.level()?)
+        .with_ansi(false)
+        .with_target(false)
+        .with_writer(std::io::stdout)
+        .init();
+    Ok(())
+}
+
+fn run_start(
+    cli: &Cli,
+    a: &StartArgs,
+    successor: &mut Option<handover::Successor>,
+) -> Result<(), String> {
+    let Some(cfg) = config::open(cli.config.as_deref(), true)? else {
+        unreachable!("a required config is never missing")
+    };
+    init_log(&cfg)?;
+    cfg.validate()?;
+    start(&cfg, a, successor)
 }
 
 /// Runs a zone or record command: writes need a standalone node, reads
@@ -378,7 +419,11 @@ fn threads() -> usize {
         .unwrap_or(1)
 }
 
-fn start(c: &config::Config, a: &StartArgs) -> Result<(), String> {
+fn start(
+    c: &config::Config,
+    a: &StartArgs,
+    successor: &mut Option<handover::Successor>,
+) -> Result<(), String> {
     let standalone = c.mode()? == config::Mode::Standalone;
     let dir = state_dir(&c.state);
     // A registered node may start without a zone database: sync fills it.
@@ -462,15 +507,30 @@ fn start(c: &config::Config, a: &StartArgs) -> Result<(), String> {
     // The last decided states: a restarted node answers as before until it
     // is synced again.
     sync::load_health(&conn, &engine)?;
+    // Started by a handover, the sockets are the old process's, still
+    // serving.
+    let threads = threads();
+    let sockets = match successor {
+        Some(s) => s.take_sockets(&listen, threads)?,
+        None => server::bind(&listen, threads)?,
+    };
+    let listeners = handover::Listeners::new(&sockets, &dir)?;
     if let Some(version) = version {
-        return serve_standalone(c, conn, engine, &listen, version);
+        return serve_standalone(c, conn, engine, sockets, listeners, version, successor);
     }
 
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
+    // Before the pid file names this process: `upgrade` signals it then.
+    let mut signals = rt.block_on(async { handover::Signals::new() })?;
+    // The DNS threads stop on stop (or drain first); sync, heartbeats,
+    // health checks and stats on sync_stop, which a handover sends before
+    // the DNS threads are done.
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let (drain_tx, drain_rx) = tokio::sync::watch::channel(false);
+    let (sync_stop_tx, sync_stop_rx) = tokio::sync::watch::channel(false);
 
     // Sync needs the database; the server only the index.
     let applier = db::Applier::new(conn)?;
@@ -479,47 +539,138 @@ fn start(c: &config::Config, a: &StartArgs) -> Result<(), String> {
         engine: engine.clone(),
     });
     syncer.applier.lock().unwrap().allow_zone_drop = a.allow_zone_drop;
+    let heartbeat = std::time::Duration::from_secs(a.heartbeat.max(1));
 
-    let handles = server::start(engine.clone(), &listen, threads(), stop_rx.clone())?;
-
-    let sync_tasks = rt.block_on(async {
-        start_sync(
-            c,
-            id,
-            &dir,
-            syncer.clone(),
-            stop_rx.clone(),
-            std::time::Duration::from_secs(a.heartbeat.max(1)),
-        )
+    // Everything that can fail comes before serving: a successor that
+    // failed after reading from the shared sockets would drop what it read.
+    // A successor only checks here; it prepares sync again once its
+    // predecessor released it, with the certificate on disk then.
+    let sync = rt.block_on(async {
+        prepare_sync(c, id, &dir, syncer.clone(), sync_stop_rx.clone(), heartbeat)
     })?;
+    let handles = server::start(engine.clone(), sockets, stop_rx, drain_rx)?;
+    let _pid_file = serving(&dir, successor)?;
+    let predecessor = successor.as_mut().map(|s| (s.old_pid, s.take_release()));
 
+    let mut syncer = Some(syncer);
     rt.block_on(async {
-        shutdown_signal().await;
-        info!("Shutting down");
-        let _ = stop_tx.send(true);
+        // A successor leaves sync, heartbeats, health checks and stats to
+        // its predecessor until that has released them: one writer to the
+        // database, one process speaking for the node.
+        let mut sync_tasks = Vec::new();
+        if predecessor.is_none() {
+            sync_tasks = spawn_all(sync);
+        } else {
+            drop(sync);
+        }
+        let handed_over = serve_until_exit(&mut signals, &listeners, predecessor, || {
+            let Some(syncer) = &syncer else {
+                return;
+            };
+            // The predecessor may have synced after this process loaded
+            // its zones.
+            if let Ok(applier) = syncer.applier.lock() {
+                match db::load_index(&applier.conn) {
+                    Ok(index) => {
+                        info!(
+                            zones = index.zones.len(),
+                            records = index.record_count(),
+                            "Reloaded zones"
+                        );
+                        engine.index.store(Arc::new(index));
+                    }
+                    Err(e) => {
+                        error!(err = %e, "Reloading zones failed; serving the zones loaded before")
+                    }
+                }
+                if let Err(e) = sync::load_health(&applier.conn, &engine) {
+                    error!(err = %e, "Reloading health check states");
+                }
+            }
+            let prepared = identity::Identity::load(&dir).and_then(|id| {
+                prepare_sync(c, id, &dir, syncer.clone(), sync_stop_rx.clone(), heartbeat)
+            });
+            match prepared {
+                Ok(tasks) => sync_tasks = spawn_all(tasks),
+                Err(e) => error!(err = %e, "Zone sync not started"),
+            }
+        })
+        .await;
+        // After a handover: stop sync and the rest at once, close the
+        // database, and so release both to the new process.
+        let release = async {
+            let _ = sync_stop_tx.send(true);
+            while let Some(t) = sync_tasks.pop() {
+                let _ = t.await;
+            }
+            close_db(&mut syncer).await
+        };
+        let unreleased = wind_down(
+            handed_over,
+            release,
+            handles,
+            &drain_tx,
+            &stop_tx,
+            &mut signals,
+        )
+        .await;
+        let _ = sync_stop_tx.send(true);
         for t in sync_tasks {
             let _ = t.await;
         }
+        // The new process starts sync when the release pipe closes: only
+        // once the database is closed, or else when this process is gone.
+        if close_db(&mut syncer).await {
+            drop(unreleased);
+        } else {
+            std::mem::forget(unreleased);
+        }
     });
-    for h in handles {
-        let _ = h.join();
-    }
-    // Let an in-flight update finish its transaction, then close the
-    // database so SQLite checkpoints its WAL.
-    drop(syncer.applier.lock().unwrap());
     drop(rt);
     Ok(())
 }
 
+/// Closes the zone database, so that SQLite checkpoints its WAL, once
+/// nothing else holds the syncer: a blocking sync step that is still
+/// running (an update's transaction) gets CLOSE_DB_WAIT to finish. Whether
+/// the database is closed; if not, the syncer stays in place.
+async fn close_db(syncer: &mut Option<Arc<sync::Syncer>>) -> bool {
+    const CLOSE_DB_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+    let Some(mut s) = syncer.take() else {
+        return true;
+    };
+    let deadline = std::time::Instant::now() + CLOSE_DB_WAIT;
+    loop {
+        match Arc::try_unwrap(s) {
+            Ok(s) => {
+                drop(s);
+                return true;
+            }
+            Err(back) if std::time::Instant::now() < deadline => {
+                s = back;
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            Err(back) => {
+                warn!("The zone database is still in use; it closes when that ends");
+                *syncer = Some(back);
+                return false;
+            }
+        }
+    }
+}
+
 /// Serves a standalone node: no zone sync, no heartbeats, no health
 /// checks; the zones are reloaded when the zone and record commands
-/// change them.
+/// change them. The zone watcher only reads the database, so a successor
+/// starts it at once.
 fn serve_standalone(
     c: &config::Config,
     conn: rusqlite::Connection,
     engine: Arc<Engine>,
-    listen: &[std::net::SocketAddr],
+    sockets: Vec<server::ThreadSockets>,
+    listeners: handover::Listeners,
     version: i64,
+    successor: &mut Option<handover::Successor>,
 ) -> Result<(), String> {
     if let Ok(st) = state::load(&c.state)
         && !st.node_id.is_empty()
@@ -531,34 +682,203 @@ fn serve_standalone(
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
+    // Before the pid file names this process: `upgrade` signals it then.
+    let mut signals = rt.block_on(async { handover::Signals::new() })?;
+    // The DNS threads stop on stop (or drain first), the zone watcher on
+    // watch_stop, which a handover sends before the DNS threads are done.
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
-    let handles = server::start(engine.clone(), listen, threads(), stop_rx.clone())?;
+    let (drain_tx, drain_rx) = tokio::sync::watch::channel(false);
+    let (watch_stop_tx, watch_stop_rx) = tokio::sync::watch::channel(false);
+    // Everything that can fail comes before serving: a successor that
+    // failed after reading from the shared sockets would drop what it read.
     let watcher = std::thread::Builder::new()
         .name("zone-watch".into())
-        .spawn(move || standalone::watch(conn, engine, version, stop_rx))
+        .spawn({
+            let engine = engine.clone();
+            move || standalone::watch(conn, engine, version, watch_stop_rx)
+        })
         .map_err(|e| format!("start the zone watcher: {e}"))?;
-    rt.block_on(async {
-        shutdown_signal().await;
-        info!("Shutting down");
-        let _ = stop_tx.send(true);
+    let mut watcher = Some(watcher);
+    let stop_watcher = |watcher: &mut Option<std::thread::JoinHandle<()>>| {
+        let _ = watch_stop_tx.send(true);
+        if let Some(w) = watcher.take() {
+            // The watcher closes the database, so SQLite checkpoints its
+            // WAL.
+            let _ = w.join();
+        }
+    };
+    let handles = match server::start(engine, sockets, stop_rx, drain_rx) {
+        Ok(h) => h,
+        Err(e) => {
+            stop_watcher(&mut watcher);
+            return Err(e);
+        }
+    };
+    let _pid_file = serving(&state_dir(&c.state), successor)?;
+    let predecessor = successor.as_mut().map(|s| (s.old_pid, s.take_release()));
+    let unreleased = rt.block_on(async {
+        let handed_over = serve_until_exit(&mut signals, &listeners, predecessor, || {}).await;
+        // After a handover the watcher stops at once, closing the
+        // database, as a registered node releases its database.
+        let release = async {
+            let _ = watch_stop_tx.send(true);
+            if let Some(w) = watcher.take() {
+                let _ = tokio::task::spawn_blocking(move || w.join()).await;
+            }
+            true
+        };
+        wind_down(
+            handed_over,
+            release,
+            handles,
+            &drain_tx,
+            &stop_tx,
+            &mut signals,
+        )
+        .await
     });
-    for h in handles {
-        let _ = h.join();
-    }
-    // The watcher closes the database, so SQLite checkpoints its WAL.
-    let _ = watcher.join();
+    stop_watcher(&mut watcher);
+    // The release pipe closes only now, once the watcher is done.
+    drop(unreleased);
     drop(rt);
     Ok(())
 }
 
-/// Waits for SIGINT or SIGTERM.
-async fn shutdown_signal() {
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        .expect("SIGTERM handler");
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = term.recv() => {}
+/// Called once the DNS threads serve: tells systemd, writes the pid file
+/// and tells a successor's predecessor, which then releases the database
+/// and the control plane and exits. A successor tells systemd first that it
+/// is the main process, then writes the pid file: one that cannot do both
+/// does not serve, and its predecessor names itself in both again.
+fn serving(
+    dir: &Path,
+    successor: &mut Option<handover::Successor>,
+) -> Result<Option<handover::PidFile>, String> {
+    let Some(s) = successor else {
+        let pid_file = handover::PidFile::write(dir)
+            .inspect_err(
+                |e| warn!(err = %e, "No pid file: `miggidns upgrade` cannot find this node"),
+            )
+            .ok();
+        if let Err(e) = systemd::notify("READY=1") {
+            warn!(err = %e, "Telling systemd that the node serves");
+        }
+        return Ok(pid_file);
+    };
+    systemd::notify_main_pid(std::process::id())?;
+    let pid_file = handover::PidFile::write(dir)?;
+    // The pipe has no reader only once the predecessor is gone: then
+    // serving on beats leaving nothing that serves.
+    if let Err(e) = s.ready() {
+        warn!(err = %e, "Reporting ready to the previous process");
     }
+    info!(
+        predecessor = s.old_pid,
+        "Took over the listening sockets; serving"
+    );
+    Ok(Some(pid_file))
+}
+
+/// Serves until SIGINT or SIGTERM (None) or a handover to a new process
+/// (then what releases the database and the control plane to it). A
+/// successor gets its predecessor's pid and release pipe: it runs
+/// on_release once the predecessor has released them, and refuses to hand
+/// over before the predecessor has exited.
+async fn serve_until_exit(
+    signals: &mut handover::Signals,
+    listeners: &handover::Listeners,
+    predecessor: Option<(u32, Option<std::os::fd::OwnedFd>)>,
+    mut on_release: impl FnMut(),
+) -> Option<handover::Release> {
+    let (pid, release) = match predecessor {
+        Some((pid, release)) => (Some(pid), release),
+        None => (None, None),
+    };
+    let mut waiting_release = pid.is_some();
+    let mut waiting_exit = pid.is_some();
+    let pid = pid.unwrap_or(0);
+    let released = handover::released(release);
+    tokio::pin!(released);
+    let exited = handover::parent_exited(pid);
+    tokio::pin!(exited);
+    loop {
+        tokio::select! {
+            _ = &mut released, if waiting_release => {
+                waiting_release = false;
+                info!(predecessor = pid, "The previous process released the database and the control plane");
+                on_release();
+            }
+            _ = &mut exited, if waiting_exit => {
+                waiting_exit = false;
+                info!(predecessor = pid, "The previous process has exited");
+                // Gone, it uses neither any more.
+                if waiting_release {
+                    waiting_release = false;
+                    on_release();
+                }
+            }
+            sig = signals.next() => match sig {
+                handover::Sig::Stop => return None,
+                handover::Sig::Upgrade if waiting_exit => listeners.refuse(&format!(
+                    "this process still waits for its predecessor (pid {pid}) to exit; try again"
+                )),
+                handover::Sig::Upgrade => match listeners.hand_over(signals).await {
+                    handover::Outcome::HandedOver(release) => return Some(release),
+                    handover::Outcome::Failed => {}
+                    handover::Outcome::Stopped => return None,
+                },
+            },
+        }
+    }
+}
+
+/// Stops serving and everything that watches stop, and waits for the DNS
+/// threads. After a handover the DNS threads stop reading the sockets,
+/// release runs at once (answering needs only the in-memory index, not the
+/// database or the control plane) and is reported to the new process, and
+/// then the DNS threads finish what they took up. SIGINT or SIGTERM ends
+/// that at once. release is whether it released everything; if it did not
+/// finish, wind_down returns the pipe unsent, for the caller to close once
+/// it has released the rest itself.
+async fn wind_down(
+    handed_over: Option<handover::Release>,
+    release: impl std::future::Future<Output = bool>,
+    handles: Vec<std::thread::JoinHandle<()>>,
+    drain: &tokio::sync::watch::Sender<bool>,
+    stop: &tokio::sync::watch::Sender<bool>,
+    signals: &mut handover::Signals,
+) -> Option<handover::Release> {
+    let mut joined = tokio::task::spawn_blocking(move || {
+        for h in handles {
+            let _ = h.join();
+        }
+    });
+    let mut done = false;
+    let mut unreleased = None;
+    if let Some(pipe) = handed_over {
+        let _ = drain.send(true);
+        tokio::pin!(release);
+        let released = tokio::select! {
+            r = &mut release => Some(r),
+            _ = signals.stop() => None,
+        };
+        if released == Some(true) {
+            pipe.send();
+        } else {
+            unreleased = Some(pipe);
+        }
+        if released.is_some() {
+            tokio::select! {
+                _ = &mut joined => done = true,
+                _ = signals.stop() => {}
+            }
+        }
+    }
+    info!("Shutting down");
+    let _ = stop.send(true);
+    if !done {
+        let _ = joined.await;
+    }
+    unreleased
 }
 
 fn state_dir(state: &Path) -> PathBuf {
@@ -568,16 +888,18 @@ fn state_dir(state: &Path) -> PathBuf {
     }
 }
 
-/// Starts zone sync and certificate renewal as the node the certificate
-/// names. Without one the server still serves what the database holds.
-fn start_sync(
+/// Prepares zone sync, certificate renewal, the stats reporter and health
+/// checks as the node the certificate names; they run once spawned
+/// (spawn_all). Without a certificate the server still serves what the
+/// database holds.
+fn prepare_sync(
     c: &config::Config,
     id: Option<identity::Identity>,
     dir: &Path,
     syncer: Arc<sync::Syncer>,
     stop: tokio::sync::watch::Receiver<bool>,
     heartbeat: std::time::Duration,
-) -> Result<Vec<tokio::task::JoinHandle<()>>, String> {
+) -> Result<Vec<Task>, String> {
     let st = state::load(&c.state)?;
     let Some(id) = id else {
         if !st.node_id.is_empty() {
@@ -639,11 +961,18 @@ fn start_sync(
         retry: std::time::Duration::from_secs(3600),
     };
     Ok(vec![
-        tokio::spawn(client.run(stop.clone())),
-        tokio::spawn(renewer.run(stop)),
-        tokio::spawn(reporter),
-        tokio::spawn(health),
+        Box::pin(client.run(stop.clone())),
+        Box::pin(renewer.run(stop)),
+        Box::pin(reporter),
+        Box::pin(health),
     ])
+}
+
+/// A background task that runs once spawned.
+type Task = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+fn spawn_all(tasks: Vec<Task>) -> Vec<tokio::task::JoinHandle<()>> {
+    tasks.into_iter().map(tokio::spawn).collect()
 }
 
 fn register(c: &config::Config, a: &RegisterArgs) -> Result<(), String> {
@@ -846,6 +1175,45 @@ mod tests {
             ),
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn upgrade_args() {
+        let parse = |args: &[&str]| {
+            let cli =
+                Cli::try_parse_from(["miggidns"].iter().chain(args)).map_err(|e| e.to_string())?;
+            match cli.cmd {
+                Command::Upgrade { binary } => Ok::<_, String>((cli.config, binary)),
+                _ => Err("not upgrade".into()),
+            }
+        };
+        let bin = PathBuf::from("/usr/local/bin/miggidns");
+        assert_eq!(
+            parse(&["upgrade", "--binary", "/usr/local/bin/miggidns"]),
+            Ok((None, bin.clone()))
+        );
+        assert_eq!(
+            parse(&[
+                "upgrade",
+                "--binary=/usr/local/bin/miggidns",
+                "-c",
+                "x.toml"
+            ]),
+            Ok((Some(PathBuf::from("x.toml")), bin.clone()))
+        );
+        assert_eq!(
+            parse(&[
+                "-c",
+                "x.toml",
+                "upgrade",
+                "--binary",
+                "/usr/local/bin/miggidns"
+            ]),
+            Ok((Some(PathBuf::from("x.toml")), bin))
+        );
+        // The binary is required and named.
+        assert!(parse(&["upgrade"]).is_err());
+        assert!(parse(&["upgrade", "/usr/local/bin/miggidns"]).is_err());
     }
 
     #[test]

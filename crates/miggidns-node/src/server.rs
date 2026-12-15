@@ -48,6 +48,12 @@ pub const MAX_TCP_CONNS_PER_SOURCE: usize = 32;
 /// ALIAS lookups and update forwards waiting per thread; more are dropped.
 const MAX_PENDING: usize = 1024;
 const FORWARD_TIMEOUT: Duration = Duration::from_secs(5);
+/// After a handover, the old process's open TCP connections (zone
+/// transfers among them) and upstream lookups and forwards get this long to
+/// finish; then they are closed, so that the old process exits.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often a draining thread looks whether it is done.
+const DRAIN_POLL: Duration = Duration::from_millis(10);
 
 static TCP_CONNS: AtomicUsize = AtomicUsize::new(0);
 /// The cap on TCP_CONNS, set by start.
@@ -139,21 +145,17 @@ fn socket(addr: SocketAddr, ty: Type, reuseport: bool) -> std::io::Result<Socket
     Ok(s)
 }
 
-struct ThreadSockets {
-    udp: Vec<std::net::UdpSocket>,
-    tcp: Vec<std::net::TcpListener>,
+/// The listening sockets of one serving thread, each with the configured
+/// address it serves.
+pub struct ThreadSockets {
+    pub udp: Vec<(SocketAddr, std::net::UdpSocket)>,
+    pub tcp: Vec<(SocketAddr, std::net::TcpListener)>,
 }
 
-/// Binds every address over UDP and TCP once per thread, then serves until
-/// stop. Fails without serving if any socket cannot be bound: a half-up
-/// server (UDP without TCP) looks healthy while failing every truncated
-/// answer's retry.
-pub fn start(
-    engine: Arc<Engine>,
-    listen: &[SocketAddr],
-    threads: usize,
-    stop: watch::Receiver<bool>,
-) -> Result<Vec<std::thread::JoinHandle<()>>, String> {
+/// Binds every address over UDP and TCP once per thread. Fails if any
+/// socket cannot be bound: a half-up server (UDP without TCP) looks healthy
+/// while failing every truncated answer's retry.
+pub fn bind(listen: &[SocketAddr], threads: usize) -> Result<Vec<ThreadSockets>, String> {
     if listen.is_empty() {
         return Err("no listen address configured".into());
     }
@@ -169,8 +171,8 @@ pub fn start(
         for (net, ty) in [("udp", Type::DGRAM), ("tcp", Type::STREAM)] {
             for t in per_thread.iter_mut() {
                 match socket(addr, ty, reuseport) {
-                    Ok(s) if ty == Type::DGRAM => t.udp.push(s.into()),
-                    Ok(s) => t.tcp.push(s.into()),
+                    Ok(s) if ty == Type::DGRAM => t.udp.push((addr, s.into())),
+                    Ok(s) => t.tcp.push((addr, s.into())),
                     Err(e) => {
                         errs.push(crate::binds::bind_error(addr, net, &e));
                         break;
@@ -185,6 +187,20 @@ pub fn start(
     if !errs.is_empty() {
         return Err(errs.join("; "));
     }
+    Ok(per_thread)
+}
+
+/// Serves the sockets, one thread for each ThreadSockets, until stop; or
+/// until drain, and then until what was taken up is done (serve_thread).
+pub fn start(
+    engine: Arc<Engine>,
+    sockets: Vec<ThreadSockets>,
+    stop: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
+) -> Result<Vec<std::thread::JoinHandle<()>>, String> {
+    if sockets.iter().all(|t| t.udp.is_empty() && t.tcp.is_empty()) {
+        return Err("no listen address configured".into());
+    }
     let tcp_limit = tcp_conn_limit();
     TCP_CONN_LIMIT.store(tcp_limit, Ordering::Relaxed);
     info!(
@@ -194,9 +210,9 @@ pub fn start(
     );
 
     let mut handles = Vec::new();
-    for (i, socks) in per_thread.into_iter().enumerate() {
+    for (i, socks) in sockets.into_iter().enumerate() {
         let engine = engine.clone();
-        let stop = stop.clone();
+        let (stop, drain) = (stop.clone(), drain.clone());
         let h = std::thread::Builder::new()
             .name(format!("dns-{i}"))
             .spawn(move || {
@@ -205,7 +221,7 @@ pub fn start(
                     .build()
                     .expect("runtime");
                 let local = tokio::task::LocalSet::new();
-                local.block_on(&rt, serve_thread(engine, socks, stop));
+                local.block_on(&rt, serve_thread(engine, socks, stop, drain));
             })
             .map_err(|e| e.to_string())?;
         handles.push(h);
@@ -213,10 +229,24 @@ pub fn start(
     Ok(handles)
 }
 
-async fn serve_thread(engine: Arc<Engine>, socks: ThreadSockets, mut stop: watch::Receiver<bool>) {
+/// Serves a thread's sockets until stop, which ends everything at once, or
+/// drain: then it reads no more datagrams and accepts no more connections
+/// (another process serves the same sockets) and returns once its open TCP
+/// connections, upstream lookups and forwards are done or DRAIN_TIMEOUT
+/// has passed. What is still open then is dropped with the thread's tasks.
+async fn serve_thread(
+    engine: Arc<Engine>,
+    socks: ThreadSockets,
+    mut stop: watch::Receiver<bool>,
+    mut drain: watch::Receiver<bool>,
+) {
     let pending = Rc::new(Cell::new(0usize));
+    let conns = Rc::new(Cell::new(0usize));
+    // The loops watch a channel of their own thread: one that all threads
+    // share would be read by every thread for every datagram.
+    let (draining, draining_rx) = watch::channel(false);
     let shard = engine.stats.shard();
-    for s in socks.udp {
+    for (_, s) in socks.udp {
         match UdpSocket::from_std(s) {
             Ok(s) => {
                 tokio::task::spawn_local(udp_loop(
@@ -224,20 +254,42 @@ async fn serve_thread(engine: Arc<Engine>, socks: ThreadSockets, mut stop: watch
                     Rc::new(s),
                     pending.clone(),
                     shard.clone(),
+                    draining_rx.clone(),
                 ));
             }
             Err(e) => error!(err = %e, "UDP socket"),
         }
     }
-    for l in socks.tcp {
+    for (_, l) in socks.tcp {
         match TcpListener::from_std(l) {
             Ok(l) => {
-                tokio::task::spawn_local(tcp_accept(engine.clone(), l, shard.clone()));
+                tokio::task::spawn_local(tcp_accept(
+                    engine.clone(),
+                    l,
+                    shard.clone(),
+                    conns.clone(),
+                    draining_rx.clone(),
+                ));
             }
             Err(e) => error!(err = %e, "TCP listener"),
         }
     }
-    let _ = stop.wait_for(|s| *s).await;
+    tokio::select! {
+        _ = stop.wait_for(|s| *s) => return,
+        _ = drain.wait_for(|d| *d) => {}
+    }
+    let _ = draining.send(true);
+    let deadline = tokio::time::Instant::now() + DRAIN_TIMEOUT;
+    while conns.get() > 0 || pending.get() > 0 {
+        tokio::select! {
+            _ = stop.wait_for(|s| *s) => return,
+            _ = tokio::time::sleep_until(deadline) => {
+                warn!(tcp_connections = conns.get(), pending = pending.get(), after = ?DRAIN_TIMEOUT, "Draining: closing what is still open");
+                return;
+            }
+            _ = tokio::time::sleep(DRAIN_POLL) => {}
+        }
+    }
 }
 
 async fn udp_loop(
@@ -245,12 +297,22 @@ async fn udp_loop(
     sock: Rc<UdpSocket>,
     pending: Rc<Cell<usize>>,
     shard: Arc<Shard>,
+    mut draining: watch::Receiver<bool>,
 ) {
     let mut buf = vec![0u8; 65535];
     let mut out = Vec::with_capacity(4096);
     let mut scratch = Scratch::counting(shard.clone());
+    let drained = draining.wait_for(|d| *d);
+    tokio::pin!(drained);
     loop {
-        let (n, peer) = match sock.recv_from(&mut buf).await {
+        // recv_from is cancel safe: a datagram is either read and answered
+        // here or left in the socket for the process that serves on.
+        let received = tokio::select! {
+            biased;
+            _ = &mut drained => return,
+            r = sock.recv_from(&mut buf) => r,
+        };
+        let (n, peer) = match received {
             Ok(r) => r,
             Err(e) => {
                 // ICMP errors from earlier sends surface here; keep serving.
@@ -451,9 +513,25 @@ async fn exchange_raw(addr: &str, msg: &[u8], id: u16) -> Result<Vec<u8>, String
     Ok(resp)
 }
 
-async fn tcp_accept(engine: Arc<Engine>, l: TcpListener, shard: Arc<Shard>) {
+async fn tcp_accept(
+    engine: Arc<Engine>,
+    l: TcpListener,
+    shard: Arc<Shard>,
+    conns: Rc<Cell<usize>>,
+    mut draining: watch::Receiver<bool>,
+) {
+    let conn_draining = draining.clone();
+    let drained = draining.wait_for(|d| *d);
+    tokio::pin!(drained);
     loop {
-        let (conn, peer) = match l.accept().await {
+        // accept is cancel safe: a connection is either taken up here or
+        // left queued for the process that serves on.
+        let accepted = tokio::select! {
+            biased;
+            _ = &mut drained => return,
+            c = l.accept() => c,
+        };
+        let (conn, peer) = match accepted {
             Ok(c) => c,
             Err(e) => {
                 warn!(err = %e, "TCP accept");
@@ -477,34 +555,43 @@ async fn tcp_accept(engine: Arc<Engine>, l: TcpListener, shard: Arc<Shard>) {
             }
             continue;
         }
-        let (engine, shard) = (engine.clone(), shard.clone());
-        let slot = TcpSlot(peer);
+        let (engine, shard, draining) = (engine.clone(), shard.clone(), conn_draining.clone());
+        conns.set(conns.get() + 1);
+        let slot = TcpSlot(peer, conns.clone());
         tokio::task::spawn_local(async move {
             let _slot = slot;
-            tcp_conn(&engine, conn, peer, &shard).await;
+            tcp_conn(&engine, conn, peer, &shard, draining).await;
         });
     }
 }
 
-/// A TCP connection's place in TCP_CONNS and TCP_SOURCES, given back when
-/// dropped: also when serving it panics or its task is cancelled.
-struct TcpSlot(SocketAddr);
+/// A TCP connection's place in TCP_CONNS, TCP_SOURCES and its thread's count
+/// of open connections, given back when dropped: also when serving it
+/// panics or its task is cancelled.
+struct TcpSlot(SocketAddr, Rc<Cell<usize>>);
 
 impl Drop for TcpSlot {
     fn drop(&mut self) {
         TCP_SOURCES.release(self.0.ip());
         TCP_CONNS.fetch_sub(1, Ordering::AcqRel);
+        self.1.set(self.1.get().saturating_sub(1));
     }
 }
 
 /// Serves a connection for at most TCP_LIFETIME, then counts its round
 /// trip time if it sent a query.
-async fn tcp_conn(engine: &Engine, mut conn: TcpStream, peer: SocketAddr, shard: &Arc<Shard>) {
+async fn tcp_conn(
+    engine: &Engine,
+    mut conn: TcpStream,
+    peer: SocketAddr,
+    shard: &Arc<Shard>,
+    draining: watch::Receiver<bool>,
+) {
     let _ = conn.set_nodelay(true);
     let mut queried = false;
     let _ = tokio::time::timeout(
         TCP_LIFETIME,
-        tcp_queries(engine, &mut conn, peer, shard, &mut queried),
+        tcp_queries(engine, &mut conn, peer, shard, &mut queried, draining),
     )
     .await;
     if queried && let Some(rtt) = tcp_rtt(&conn) {
@@ -559,12 +646,30 @@ async fn tcp_queries(
     peer: SocketAddr,
     shard: &Arc<Shard>,
     queried: &mut bool,
+    mut draining: watch::Receiver<bool>,
 ) {
     let mut scratch = Scratch::counting(shard.clone());
     let mut out = Vec::with_capacity(4096);
     let mut buf = Vec::new();
     let mut timeout = TCP_READ_TIMEOUT;
     for _ in 0..MAX_TCP_QUERIES {
+        // Draining, a connection that was answered and has sent nothing
+        // since is closed, as a server may close an idle one: the client
+        // asks again on a new connection, which the next process accepts.
+        // The first query is always read: the client has sent it or is
+        // about to.
+        if *queried {
+            tokio::select! {
+                biased;
+                r = conn.readable() => {
+                    if r.is_err() {
+                        return;
+                    }
+                }
+                _ = draining.wait_for(|d| *d) => return,
+                _ = tokio::time::sleep(timeout) => return,
+            }
+        }
         let len = match tokio::time::timeout(timeout, conn.read_u16()).await {
             Ok(Ok(l)) => l as usize,
             _ => return,

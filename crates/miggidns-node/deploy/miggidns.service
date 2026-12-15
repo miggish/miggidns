@@ -13,8 +13,22 @@ After=network-online.target
 #   runuser -u miggidns -- miggidns zone add example.com --ns ns1.example.com
 # Settings live in /etc/miggidns/miggidns.toml (see miggidns.toml.example),
 # root:miggidns 0640; `miggidns check` validates it.
+#
+# Upgrade without dropping a query: install the new binary at
+# /usr/local/bin/miggidns (copy it next to it, then mv it over the old one),
+# then, as root or as miggidns,
+#   miggidns upgrade --binary /usr/local/bin/miggidns
+# The running node starts the new binary with its listening sockets; the new
+# process tells systemd that it is the main process now (hence Type=notify
+# and NotifyAccess=all), and the old one finishes what it took up and exits.
+# `upgrade` checks the binary first and exits 0 only once the new process
+# serves; to roll back, install the old binary and upgrade again.
+# `systemctl reload miggidns` starts the same handover, without the checks
+# and without waiting for the outcome. A changed listen setting or thread
+# count needs `systemctl restart miggidns`.
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=all
 User=miggidns
 Group=miggidns
 StateDirectory=miggidns
@@ -24,6 +38,7 @@ WorkingDirectory=/var/lib/miggidns
 # one per core).
 EnvironmentFile=-/etc/default/miggidns
 ExecStart=/usr/local/bin/miggidns start
+ExecReload=/bin/kill -USR2 $MAINPID
 Restart=always
 RestartSec=2
 # Open files: every TCP client holds one. The node keeps TCP connections to
