@@ -21,12 +21,14 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q example.com.	0	IN	NS	
 AN example.com.	3600	IN	NS	ns1.example.com.
 AN example.com.	3600	IN	NS	ns2.example.net.
+AR ns1.example.com.	300	IN	A	192.0.2.53
 ### example.com/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q example.com.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN example.com.	3600	in	ns	ns1.example.com.
 AN example.com.	3600	in	ns	ns2.example.net.
+AR ns1.example.com.	300	in	a	192.0.2.53
 ### example.com/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q example.com.	0	IN	CNAME	
@@ -49,11 +51,13 @@ AN example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 6
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q example.com.	0	IN	MX	0 
 AN example.com.	300	IN	MX	10 mail.example.com.
+AR mail.example.com.	300	IN	A	192.0.2.25
 ### example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN example.com.	300	in	mx	10 mail.example.com.
+AR mail.example.com.	300	in	a	192.0.2.25
 ### example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q example.com.	0	IN	TXT	
@@ -213,12 +217,14 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q EXAMPLE.com.	0	IN	NS	
 AN EXAMPLE.com.	3600	IN	NS	ns1.EXAMPLE.com.
 AN EXAMPLE.com.	3600	IN	NS	ns2.example.net.
+AR ns1.EXAMPLE.com.	300	IN	A	192.0.2.53
 ### EXAMPLE.com/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q EXAMPLE.com.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN example.com.	3600	in	ns	ns1.example.com.
 AN example.com.	3600	in	ns	ns2.example.net.
+AR ns1.example.com.	300	in	a	192.0.2.53
 ### EXAMPLE.com/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q EXAMPLE.com.	0	IN	CNAME	
@@ -241,11 +247,13 @@ AN example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 6
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q EXAMPLE.com.	0	IN	MX	0 
 AN EXAMPLE.com.	300	IN	MX	10 mail.EXAMPLE.com.
+AR mail.EXAMPLE.com.	300	IN	A	192.0.2.25
 ### EXAMPLE.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q EXAMPLE.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN example.com.	300	in	mx	10 mail.example.com.
+AR mail.example.com.	300	in	a	192.0.2.25
 ### EXAMPLE.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q EXAMPLE.com.	0	IN	TXT	
@@ -819,11 +827,13 @@ NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 6
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q nope.example.com.	0	IN	MX	0 
 AN nope.example.com.	300	IN	MX	20 mail.example.com.
+AR mail.example.com.	300	IN	A	192.0.2.25
 ### nope.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q nope.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN nope.example.com.	300	in	mx	20 mail.example.com.
+AR mail.example.com.	300	in	a	192.0.2.25
 ### nope.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q nope.example.com.	0	IN	TXT	
@@ -1009,11 +1019,13 @@ NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 6
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q no.such.example.com.	0	IN	MX	0 
 AN no.such.example.com.	300	IN	MX	20 mail.example.com.
+AR mail.example.com.	300	IN	A	192.0.2.25
 ### no.such.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q no.such.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN no.such.example.com.	300	in	mx	20 mail.example.com.
+AR mail.example.com.	300	in	a	192.0.2.25
 ### no.such.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q no.such.example.com.	0	IN	TXT	
@@ -3099,11 +3111,13 @@ NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 6
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q anything.example.com.	0	IN	MX	0 
 AN anything.example.com.	300	IN	MX	20 mail.example.com.
+AR mail.example.com.	300	IN	A	192.0.2.25
 ### anything.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q anything.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN anything.example.com.	300	in	mx	20 mail.example.com.
+AR mail.example.com.	300	in	a	192.0.2.25
 ### anything.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q anything.example.com.	0	IN	TXT	
@@ -8652,11 +8666,13 @@ NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 6
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q alias.example.com.	0	IN	MX	0 
 AN alias.example.com.	300	IN	MX	10 mail.example.com.
+AR mail.example.com.	300	IN	A	192.0.2.25
 ### alias.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q alias.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN alias.example.com.	300	in	mx	10 mail.example.com.
+AR mail.example.com.	300	in	a	192.0.2.25
 ### alias.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q alias.example.com.	0	IN	TXT	
@@ -9603,12 +9619,14 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q tocnamealias.example.com.	0	IN	MX	0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
 AN alias.example.com.	300	IN	MX	10 mail.example.com.
+AR mail.example.com.	300	IN	A	192.0.2.25
 ### tocnamealias.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
 AN alias.example.com.	300	in	mx	10 mail.example.com.
+AR mail.example.com.	300	in	a	192.0.2.25
 ### tocnamealias.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	TXT	

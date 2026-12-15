@@ -170,8 +170,12 @@ node. If the removal is meant, start the node once with
 - Zones of its pool, with the answer flag `aa`. Names outside them get `REFUSED`.
 - No recursion. Zone transfers (`AXFR`, `IXFR`) only over TCP, to the addresses a zone allows
   ([Secondary DNS](/miggidns/secondary-dns)); everyone else gets `REFUSED`.
+- NS, MX and SRV answers carry the A and AAAA records of their targets in the additional
+  section when those names are in the same zone, signed like the answer. Names below a
+  delegation, wildcards and ALIAS records are left out.
 - Answers over UDP are at most 1232 bytes. Larger ones are truncated, and the client retries
-  over TCP.
+  over TCP. Additional addresses that do not fit are left out instead; only a referral whose
+  glue does not fit is truncated.
 - DNS cookies (RFC 7873) and NSID (RFC 5001).
 - DNSSEC signatures for signed zones, made on the node with the zone's ZSK. See
   [DNSSEC](/miggidns/dnssec).

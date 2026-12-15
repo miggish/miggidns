@@ -625,8 +625,62 @@ impl Engine {
                 if t != rtype::CNAME {
                     self.chase_cname(z, t, up, s)?;
                 }
-                Ok(self.sign_answer(z, kd, s))
+                let rc = self.sign_answer(z, kd, s);
+                if rc == rcode::NOERROR {
+                    self.target_addresses(z, kd, s);
+                }
+                Ok(rc)
             }
+        }
+    }
+
+    /// Fills the additional section with the A and AAAA records of the
+    /// names that the NS, MX and SRV records of the answer point to (RFC
+    /// 1034 4.3.2, RFC 2782), so the resolver need not ask for them. Only
+    /// names this zone is authoritative for: not below a cut, and no
+    /// wildcard expansions or ALIAS lookups. Pools answer as they would to
+    /// a query for the name. Signed when the answer is.
+    fn target_addresses(&self, z: &Zone, kd: Option<&ZoneKey>, s: &mut Scratch) {
+        let qname = s.resp.names[QNAME as usize].clone();
+        let mut seen: Vec<Name> = Vec::new();
+        for i in 0..s.resp.answer.len() {
+            let rr = s.resp.answer[i];
+            if !matches!(rr.rtype, rtype::NS | rtype::MX | rtype::SRV) {
+                continue;
+            }
+            let target = rdata::target(rr.rtype, s.resp.rdata(&rr, &z.data));
+            // SRV "." says the service is not offered.
+            if target.len() <= 1 {
+                continue;
+            }
+            let target = wire::match_case_suffix(target, qname.as_bytes());
+            let lower = target.to_lowercase();
+            if seen.contains(&lower) {
+                continue;
+            }
+            seen.push(lower.clone());
+            let Some(trel) = in_zone(lower.as_bytes(), &z.name) else {
+                continue;
+            };
+            if find_cut(z, trel).is_some() {
+                continue;
+            }
+            let Some(node) = z.node(trel) else { continue };
+            let owner = s.resp.name(target);
+            for t in [rtype::A, rtype::AAAA] {
+                if let Some(set) = z.find_set(node, t) {
+                    push_set(z, set, owner, false, &self.health, &mut s.resp.additional);
+                }
+            }
+        }
+        let Some(key) = kd else { return };
+        std::mem::swap(&mut s.rrs, &mut s.resp.additional);
+        let r = self.sign_into(z, key, s);
+        std::mem::swap(&mut s.rrs, &mut s.resp.additional);
+        if let Err(e) = r {
+            // The answer is complete without them.
+            error!(zone = %z.text, err = %e, "Failed to sign additional section");
+            s.resp.additional.clear();
         }
     }
 
@@ -857,7 +911,10 @@ impl Engine {
         // Glue: A and AAAA of the nameservers that are names in this zone.
         // Every record of the set, with its own TTL: a pool's health,
         // weights and TTL cap (push_set) do not apply to glue, which is
-        // only a hint for finding the child's servers.
+        // only a hint for finding the child's servers. A resolver cannot
+        // reach a server named below the cut without it, so a referral
+        // that has no room for its glue is truncated.
+        s.resp.additional_needed = true;
         let mut seen: Vec<Name> = Vec::new();
         for (a, b) in z.rdata(ns_set) {
             let target = wire::match_case_suffix(&z.data[a as usize..b as usize], qname.as_bytes());
@@ -2788,6 +2845,158 @@ mod fuzz {
             records >= MAX_TCP_MESSAGE / 70 - 2,
             "as many as fit: {records}"
         );
+    }
+
+    /// NS, MX and SRV answers carry the addresses of their targets in the
+    /// additional section: only names the zone is authoritative for, a pool
+    /// as it answers, signed with DO. When they do not fit they are left
+    /// out without TC; a referral's glue that does not fit sets TC.
+    #[test]
+    fn target_addresses_in_additional() {
+        let mut recs = vec![
+            rec("", rtype::NS, "ns1.add.test"),
+            rec("", rtype::NS, "ns2.add.test"),
+            rec("", rtype::NS, "ns.elsewhere.example"),
+            rec("ns1", rtype::A, "192.0.2.1"),
+            rec("ns1", rtype::AAAA, "2001:db8::1"),
+            rec("ns2", rtype::A, "192.0.2.2"),
+            rec("", rtype::MX, "10 ns1.add.test"),
+            rec("", rtype::MX, "20 mail.kid.add.test"),
+            rec("", rtype::MX, "30 x.wc.add.test"),
+            rec("", rtype::MX, "40 pool.add.test"),
+            rec("", rtype::MX, "50 ns1.add.test"),
+            rec("kid", rtype::NS, "ns.kid.add.test"),
+            rec("mail.kid", rtype::A, "192.0.2.9"),
+            rec("ns.kid", rtype::A, "192.0.2.10"),
+            rec("*.wc", rtype::A, "192.0.2.11"),
+            member("pool", rtype::A, "192.0.2.21", 0, "c1"),
+            member("pool", rtype::A, "192.0.2.22", 0, "c2"),
+            rec("_sip._tcp", rtype::SRV, "0 0 0 ."),
+            rec("_sip._tcp", rtype::SRV, "1 1 5060 NS2.add.test"),
+        ];
+        // Eight in-zone mail servers and eight nameservers of a delegation:
+        // their addresses do not fit 512 bytes along with the answer or the
+        // referral.
+        for i in 0..8 {
+            recs.push(rec("big", rtype::MX, &format!("10 mx{i}.big.add.test")));
+            recs.push(rec(&format!("mx{i}.big"), rtype::A, "192.0.2.100"));
+            recs.push(rec("deep", rtype::NS, &format!("ns{i}.deep.add.test")));
+            recs.push(rec(&format!("ns{i}.deep"), rtype::A, "192.0.2.101"));
+        }
+        let mut z = Zone::build(
+            &ZoneRow {
+                name: "add.test".into(),
+                serial: 1,
+                ..Default::default()
+            },
+            &mut recs,
+        )
+        .unwrap();
+        z.signing =
+            crate::dnssec::Signing::from_proto(&crate::dnssec::testkeys::keyset("add.test", 1))
+                .unwrap()
+                .map(Arc::new);
+        let mut idx = Index::default();
+        idx.insert(z);
+        let cfg = Config {
+            nsid: Vec::new(),
+            dnssec: false,
+            soa: SoaConfig::default(),
+            forward: None,
+        };
+        let e = Engine::new(idx, cfg, KeyStore::new("/nonexistent"), None);
+        let peer: SocketAddr = "192.0.2.99:5353".parse().unwrap();
+        // The message without its OPT record, and whether TC is set.
+        let ask = |name: &str, t: u16, edns: Option<(u16, bool)>| {
+            let mut s = Scratch::default();
+            let mut out = Vec::new();
+            assert_eq!(
+                e.handle(
+                    &query(name, t, edns, &[]),
+                    peer,
+                    Transport::Udp,
+                    None,
+                    &mut s,
+                    &mut out
+                ),
+                Outcome::Reply
+            );
+            let mut m = Msg::parse(&out);
+            m.sections[2].retain(|r| r.1 != rtype::OPT);
+            (m, out[2] & 0x02 != 0)
+        };
+        let additional = |m: &Msg| -> Vec<(String, u16)> {
+            m.sections[2].iter().map(|r| (r.0.clone(), r.1)).collect()
+        };
+        let a = |o: &str, t: u16| (o.to_string(), t);
+
+        let (m, tc) = ask("add.test", rtype::NS, Some((1232, false)));
+        assert!(!tc);
+        assert_eq!(
+            additional(&m),
+            vec![
+                a("ns1.add.test.", rtype::A),
+                a("ns1.add.test.", rtype::AAAA),
+                a("ns2.add.test.", rtype::A),
+            ]
+        );
+        // Signed: each RRset followed by its RRSIG.
+        let (m, _) = ask("add.test", rtype::NS, Some((1232, true)));
+        assert_eq!(
+            additional(&m),
+            vec![
+                a("ns1.add.test.", rtype::A),
+                a("ns1.add.test.", rtype::RRSIG),
+                a("ns1.add.test.", rtype::AAAA),
+                a("ns1.add.test.", rtype::RRSIG),
+                a("ns2.add.test.", rtype::A),
+                a("ns2.add.test.", rtype::RRSIG),
+            ]
+        );
+
+        // Below the cut, a wildcard expansion: not ours to give. ns1 once.
+        // The pool answers as to a query for it: c1 is down.
+        set_down(&e, &["c1"]);
+        let (m, _) = ask("add.test", rtype::MX, Some((1232, false)));
+        assert_eq!(
+            additional(&m),
+            vec![
+                a("ns1.add.test.", rtype::A),
+                a("ns1.add.test.", rtype::AAAA),
+                a("pool.add.test.", rtype::A),
+            ]
+        );
+        assert_eq!(m.sections[2][2].2, [192, 0, 2, 22]);
+
+        // SRV: "." has no address; the target in any case.
+        let (m, _) = ask("_sip._tcp.add.test", rtype::SRV, Some((1232, false)));
+        assert_eq!(additional(&m), vec![a("ns2.add.test.", rtype::A)]);
+
+        // Other types get none.
+        let (m, _) = ask("ns1.add.test", rtype::A, Some((1232, false)));
+        assert!(m.sections[2].is_empty());
+
+        // Too large for 512 bytes: the addresses go, the answer stays whole
+        // and without TC.
+        let (m, tc) = ask("big.add.test", rtype::MX, Some((1232, false)));
+        assert_eq!(
+            (m.sections[0].len(), m.sections[2].len(), tc),
+            (8, 8, false)
+        );
+        let (m, tc) = ask("big.add.test", rtype::MX, None);
+        assert_eq!(
+            (m.sections[0].len(), m.sections[2].len(), tc),
+            (8, 0, false)
+        );
+
+        // A referral without room for its glue is truncated.
+        let (m, tc) = ask("www.deep.add.test", rtype::A, Some((1232, false)));
+        assert_eq!(
+            (m.auth(rtype::NS).len(), m.sections[2].len(), tc),
+            (8, 8, false)
+        );
+        let (m, tc) = ask("www.deep.add.test", rtype::A, None);
+        assert_eq!((m.sections[2].len(), tc), (0, true));
     }
 
     /// A failed ALIAS lookup is answered SERVFAIL from the failure cache

@@ -851,6 +851,10 @@ pub struct Response {
     pub answer: Vec<Rr>,
     pub authority: Vec<Rr>,
     pub additional: Vec<Rr>,
+    /// The additional section holds records the answer cannot do without
+    /// (a referral's glue): dropping them sets TC. Otherwise they only save
+    /// the resolver a lookup and are dropped without TC (RFC 2181 9).
+    pub additional_needed: bool,
     /// Owner names; names[QNAME] is the query name as asked.
     pub names: Vec<Name>,
     /// Set when the query had EDNS: the DO bit to send.
@@ -873,6 +877,7 @@ impl Response {
         self.answer.clear();
         self.authority.clear();
         self.additional.clear();
+        self.additional_needed = false;
         self.names.clear();
         self.names.push(q.qname.clone());
         self.edns = None;
@@ -949,12 +954,13 @@ impl Response {
 
     /// Drops records until the response fits limit
     /// and sets TC. Additional goes first, then answers from the end; the
-    /// authority section stays unless not even it fits.
+    /// authority section stays unless not even it fits. Additional records
+    /// that are not needed (additional_needed) go without TC.
     pub fn truncate(&mut self, limit: usize) {
         if self.len(true) <= limit {
             return;
         }
-        let dropped_extra = !self.additional.is_empty();
+        let dropped_needed = self.additional_needed && !self.additional.is_empty();
         self.additional.clear();
         let overhead = self.len(false);
         if overhead > limit {
@@ -975,7 +981,7 @@ impl Response {
         }
         let all = self.answer.len();
         self.answer.truncate(kept);
-        self.tc = kept < all || dropped_extra;
+        self.tc = kept < all || dropped_needed;
     }
 
     /// Writes the response in wire format to out (cleared first). zone is
