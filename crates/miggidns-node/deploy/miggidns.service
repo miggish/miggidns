@@ -28,6 +28,10 @@ After=network-online.target
 # count needs `systemctl restart miggidns`.
 [Service]
 Type=notify
+# The new process of an upgrade is not the main process systemd started, yet
+# it has to send MAINPID= and READY=1; with the default (main) systemd would
+# drop its messages. The price: any process of the unit may notify systemd,
+# and the unit runs nothing but the node and its new process.
 NotifyAccess=all
 User=miggidns
 Group=miggidns

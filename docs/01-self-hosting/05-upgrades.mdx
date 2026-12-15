@@ -75,14 +75,19 @@ The new process starts with the running node's environment, so a change in
 `/etc/default/miggidns` (such as `MIGGIDNS_THREADS`) takes effect only with a restart.
 
 The node ignores a request to hand over (and logs it) while a handover is running, or while
-the running process is still waiting for its own predecessor to exit. `upgrade` returns only
-after the old process has exited, so upgrades run one after the other do not meet this.
+the running process is still waiting for its own predecessor to exit. `upgrade` checks for
+both before it asks and fails at once with the reason. It returns only after the old process
+has exited, so upgrades run one after the other do not meet this.
 
 ## Under systemd
 
 The unit of the release is `Type=notify` with `NotifyAccess=all`, so systemd follows the
 node to its new process. `systemctl reload miggidns` triggers the same handover as `upgrade`,
 without the checks and without waiting for the result.
+
+The new process waits until systemd confirms that it is the main process now. systemd before
+version 246 may not confirm this; then the new process goes on after 5 seconds with a warning
+in its log, and the upgrade works the same.
 
 <Callout type="warning" title="The first upgrade needs a restart">
   A node that runs a version without `upgrade` cannot hand over. For the first switch to a

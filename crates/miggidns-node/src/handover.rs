@@ -819,6 +819,44 @@ fn alive(pid: u32) -> bool {
     }
 }
 
+/// The parent of pid, from /proc/<pid>/stat.
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // "<pid> (<comm>) <state> <ppid> ...": comm may hold spaces and
+    // parentheses.
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Whether pid is a running node (`start`) started from exe.
+fn is_node(pid: u32, exe: &Path) -> bool {
+    let start = std::fs::read(format!("/proc/{pid}/cmdline"))
+        .is_ok_and(|c| c.split(|&b| b == 0).any(|a| a == b"start"));
+    start
+        && alive(pid)
+        && std::fs::read_link(format!("/proc/{pid}/exe"))
+            .is_ok_and(|p| strip_deleted(p.into_os_string()) == exe)
+}
+
+/// Why the node at pid cannot hand over now, if it cannot: it still waits
+/// for its predecessor (its parent) to exit, or it is handing over to a new
+/// process (its child) already. The node refuses a handover then and only
+/// logs it, so `upgrade` says so before it signals.
+fn handover_running(pid: u32, exe: &Path) -> Option<String> {
+    if let Some(parent) = parent_of(pid).filter(|&p| is_node(p, exe)) {
+        return Some(format!(
+            "the node (pid {pid}) is still taking over from pid {parent}; try again once that has exited"
+        ));
+    }
+    let child = std::fs::read_dir("/proc")
+        .ok()?
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .find(|&p| parent_of(p) == Some(pid) && is_node(p, exe))?;
+    Some(format!(
+        "an upgrade of the node (pid {pid}) is already running, to pid {child}; try again once it is done"
+    ))
+}
+
 fn denied(what: &str, e: &std::io::Error) -> String {
     if e.kind() == ErrorKind::PermissionDenied {
         format!(
@@ -903,6 +941,9 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
             exe.display(),
             exe.display()
         ));
+    }
+    if let Some(reason) = handover_running(old, &exe) {
+        return Err(reason);
     }
 
     let status_path = dir.join(STATUS_FILE);
@@ -1147,5 +1188,36 @@ mod tests {
             strip_deleted("/usr/local/bin/miggidns".into()),
             PathBuf::from("/usr/local/bin/miggidns")
         );
+    }
+
+    /// A process whose child runs `start` from the same binary is handing
+    /// over; seen from that child, its parent is its predecessor only if the
+    /// parent runs `start` too.
+    #[test]
+    fn running_handover() {
+        let me = std::process::id();
+        // SAFETY: getppid has no preconditions.
+        assert_eq!(parent_of(me), Some(unsafe { libc::getppid() } as u32));
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 5; :", "start"])
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let exe = strip_deleted(
+            std::fs::read_link(format!("/proc/{pid}/exe"))
+                .unwrap()
+                .into_os_string(),
+        );
+        let found = handover_running(me, &exe);
+        let other = handover_running(me, Path::new("/nonexistent/miggidns"));
+        let from_child = handover_running(pid, &exe);
+        let _ = child.kill();
+        let _ = child.wait();
+        let found = found.expect("the child is found");
+        assert!(found.contains(&format!("to pid {pid}")), "{found}");
+        assert_eq!(other, None);
+        // The test process does not run `start`.
+        assert_eq!(from_child, None);
     }
 }

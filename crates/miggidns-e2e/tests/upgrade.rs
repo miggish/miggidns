@@ -394,7 +394,8 @@ fn running(pid: libc::pid_t) -> bool {
 
 /// While the old process drains a TCP connection that is in the middle of a
 /// query, the new one already syncs: a change in the control plane is served
-/// long before the old process exits and `upgrade` returns.
+/// long before the old process exits and `upgrade` returns. Another
+/// upgrade meanwhile is refused at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn registered_node_syncs_while_the_old_process_drains() {
     let (_db, _cp, instance, token) = fixture().await;
@@ -437,6 +438,22 @@ async fn registered_node_syncs_while_the_old_process_drains() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+
+    // Another upgrade meanwhile fails at once and says why.
+    let started = Instant::now();
+    let second = node.command(&[
+        "upgrade",
+        "--binary",
+        &node.binary_path().display().to_string(),
+    ]);
+    assert!(!second.status.success(), "second upgrade succeeded");
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(stderr.contains("still taking over"), "{stderr}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "second upgrade took {:?}",
+        started.elapsed()
+    );
 
     add_a(&instance, "while-draining", "192.0.2.7").await;
     node.eventually(

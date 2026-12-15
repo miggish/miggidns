@@ -69,13 +69,18 @@ pub fn notify(state: &str) -> Result<(), String> {
 /// Tells systemd that pid is the service's main process and ready, and
 /// waits until systemd has handled that: the process that was the main one
 /// may exit right after without systemd taking the service for stopped.
+/// systemd before 246 does not confirm (no BARRIER=1): after
+/// BARRIER_TIMEOUT the message has long been handled, so that only warns.
 pub fn notify_main_pid(pid: u32) -> Result<(), String> {
     let Some(sock) = connect()? else {
         return Ok(());
     };
     sock.send(format!("MAINPID={pid}\nREADY=1").as_bytes())
         .map_err(|e| format!("notify systemd: {e}"))?;
-    barrier(&sock)
+    if let Err(e) = barrier(&sock) {
+        tracing::warn!(err = %e, "systemd did not confirm the new main process; going on");
+    }
+    Ok(())
 }
 
 /// BARRIER=1: sends systemd the write end of a pipe, which it closes once
