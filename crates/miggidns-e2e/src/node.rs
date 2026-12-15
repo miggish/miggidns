@@ -3,7 +3,7 @@
 use std::{
     fs::File,
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     time::{Duration, Instant},
 };
@@ -18,8 +18,16 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// A node binary (`$MIGGIDNS_NODE_BIN`) with a directory of its own (state,
 /// identity, zone database, config file) and a DNS port on 127.0.0.1 (UDP
 /// and TCP). Killed when it goes out of scope.
+///
+/// [`own_binary`](Self::own_binary) makes it run a copy of the binary at a
+/// path of its own, which [`install`](Self::install) replaces and
+/// [`upgrade`](Self::upgrade) hands the node over to; the node then goes on
+/// as another process, which [`stop`](Self::stop) and dropping follow.
 pub struct Node {
+    /// `$MIGGIDNS_NODE_BIN`: what runs the commands.
     bin: PathBuf,
+    /// What `start` runs: `bin`, or the copy of it in the node's directory.
+    run_bin: PathBuf,
     dir: TempDir,
     dns: SocketAddr,
     /// Seconds between heartbeats (the node's hidden `--heartbeat`); `None`:
@@ -29,6 +37,48 @@ pub struct Node {
     /// settings are in the config file ([`configure`](Self::configure)).
     pub extra_args: Vec<String>,
     child: Option<Child>,
+    /// The process that took over from `child` (or from an earlier
+    /// successor) in an [`upgrade`](Self::upgrade). Not our child, but
+    /// adopted by us ([`adopt_orphans`]).
+    successor: Option<libc::pid_t>,
+}
+
+/// Makes this process the parent of the processes orphaned below it, so
+/// that the node's successor, whose parent exits in a handover, can be
+/// waited for and its exit status read.
+fn adopt_orphans() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: prctl(2) with PR_SET_CHILD_SUBREAPER takes only integers.
+        let r = unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
+        assert_eq!(r, 0, "PR_SET_CHILD_SUBREAPER");
+    });
+}
+
+/// Reaps `pid` if it is a child of this process that has exited: its raw
+/// wait status; `None` while it runs or if it is not our child.
+fn try_reap(pid: libc::pid_t) -> Option<i32> {
+    let mut status = 0;
+    // SAFETY: waitpid(2) on an integer pid with a valid status pointer.
+    let r = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+    (r == pid).then_some(status)
+}
+
+/// Whether `pid` is a process that has not exited (a zombie has).
+fn alive(pid: libc::pid_t) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        // "<pid> (<comm>) <state> ...": comm may hold spaces and parentheses.
+        Ok(stat) => stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.trim_start().chars().next())
+            .is_some_and(|state| state != 'Z' && state != 'X'),
+        Err(_) => false,
+    }
+}
+
+/// Whether a raw wait status is a normal exit with code 0.
+fn exited_ok(status: i32) -> bool {
+    libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
 }
 
 impl Node {
@@ -40,12 +90,14 @@ impl Node {
             .tempdir()
             .unwrap();
         let node = Node {
+            run_bin: PathBuf::from(&bin),
             bin: bin.into(),
             dir,
             dns: SocketAddr::from(([127, 0, 0, 1], free_port())),
             heartbeat: None,
             extra_args: Vec::new(),
             child: None,
+            successor: None,
         };
         std::fs::write(
             node.config_path(),
@@ -61,7 +113,8 @@ impl Node {
         node
     }
 
-    fn config_path(&self) -> PathBuf {
+    /// The config file.
+    pub fn config_path(&self) -> PathBuf {
         self.dir.path().join("miggidns.toml")
     }
 
@@ -185,26 +238,165 @@ impl Node {
             .append(true)
             .open(self.log_path())
             .unwrap();
-        let mut command = Command::new(&self.bin);
+        let mut command = Command::new(&self.run_bin);
         command.arg("--config").arg(self.config_path()).arg("start");
         if let Some(seconds) = self.heartbeat {
             command.args(["--heartbeat", &seconds.to_string()]);
         }
         command.args(&self.extra_args);
-        let child = command
+        command
             .env_clear()
             .env("MIGGIDNS_THREADS", "1")
             .stdin(Stdio::null())
             .stdout(log.try_clone().unwrap())
-            .stderr(log)
+            .stderr(log);
+        let child = command
             .spawn()
-            .unwrap_or_else(|e| panic!("start {}: {e}", self.bin.display()));
+            .unwrap_or_else(|e| panic!("start {}: {e}", self.run_bin.display()));
         self.child = Some(child);
+    }
+
+    /// Makes `start` run a copy of the binary in the node's directory
+    /// ([`binary_path`](Self::binary_path)) instead of `$MIGGIDNS_NODE_BIN`
+    /// itself, so that [`install`](Self::install) can replace it. Before
+    /// [`start`](Self::start).
+    pub fn own_binary(&mut self) {
+        assert!(self.child.is_none(), "the node is running");
+        adopt_orphans();
+        let path = self.dir.path().join("bin").join("miggidns");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        Node::install_executable(&self.bin, &path);
+        self.run_bin = path;
+    }
+
+    /// The binary `start` runs and `upgrade` execs.
+    pub fn binary_path(&self) -> &Path {
+        &self.run_bin
+    }
+
+    /// `$MIGGIDNS_NODE_BIN`, the binary under test.
+    pub fn original_binary(&self) -> &Path {
+        &self.bin
+    }
+
+    /// Puts an executable copy of the file `from` at `to` by an atomic
+    /// rename, as a deploy does: a process running the old file keeps it.
+    /// `install` makes the copy, so that this process never holds an
+    /// executable open for writing, which would make an exec in a process
+    /// forked meanwhile fail with ETXTBSY.
+    pub fn install_executable(from: &Path, to: &Path) {
+        let tmp = to.with_extension("installing");
+        let status = Command::new("install")
+            .args(["-m", "0755", "--"])
+            .arg(from)
+            .arg(&tmp)
+            .status()
+            .expect("run install");
+        assert!(
+            status.success(),
+            "install {} to {}",
+            from.display(),
+            tmp.display()
+        );
+        std::fs::rename(&tmp, to).unwrap();
+    }
+
+    /// Installs a copy of the file `from` as the node's binary
+    /// ([`own_binary`](Self::own_binary)).
+    pub fn install(&self, from: &Path) {
+        Node::install_executable(from, &self.run_bin);
+    }
+
+    /// The process id in the node's pid file (`miggidns.pid`, next to the
+    /// state file).
+    pub fn pid(&self) -> libc::pid_t {
+        self.try_pid().expect("the node's pid file")
+    }
+
+    fn try_pid(&self) -> Option<libc::pid_t> {
+        std::fs::read_to_string(self.dir.path().join("miggidns.pid"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
+    /// What a failed handover left in the status file (`miggidns.upgrade`).
+    pub fn upgrade_status(&self) -> Option<String> {
+        std::fs::read_to_string(self.dir.path().join("miggidns.upgrade")).ok()
+    }
+
+    /// Runs `miggidns upgrade --binary <binary>`, with `$MIGGIDNS_NODE_BIN`
+    /// as the command (the node's own binary may be a stand-in at that
+    /// moment). When it succeeds the old process has exited, with status 0,
+    /// and the node is the process in the pid file from now on.
+    #[track_caller]
+    pub fn upgrade(&mut self, binary: &Path) -> Output {
+        let old = self.try_pid().expect("the node's pid file before upgrade");
+        let out = self.command(&["upgrade", "--binary", &binary.display().to_string()]);
+        if !out.status.success() {
+            return out;
+        }
+        let new = self.pid();
+        assert_ne!(new, old, "upgrade succeeded, the pid is the same");
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        if let Some(mut child) = self.child.take() {
+            assert_eq!(child.id() as libc::pid_t, old, "the pid file is not ours");
+            let status = loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    break status;
+                }
+                assert!(Instant::now() < deadline, "the old node did not exit");
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            assert!(
+                status.success(),
+                "the old node exited with {status}:\n{}",
+                self.log_tail()
+            );
+        } else {
+            loop {
+                if let Some(status) = try_reap(old) {
+                    assert!(
+                        exited_ok(status),
+                        "the old node exited with wait status {status}:\n{}",
+                        self.log_tail()
+                    );
+                    break;
+                }
+                assert!(Instant::now() < deadline, "the old node did not exit");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        self.successor = Some(new);
+        out
     }
 
     /// SIGTERM, then waits for a clean exit.
     pub async fn stop(&mut self) {
-        let mut child = self.child.take().expect("the node is not running");
+        let Some(mut child) = self.child.take() else {
+            let pid = self.successor.take().expect("the node is not running");
+            // SAFETY: kill(2) with the pid of a process we adopted.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+            let deadline = Instant::now() + STOP_TIMEOUT;
+            loop {
+                if let Some(status) = try_reap(pid) {
+                    assert!(
+                        exited_ok(status),
+                        "node exited with wait status {status}:\n{}",
+                        self.log_tail()
+                    );
+                    return;
+                }
+                if Instant::now() > deadline {
+                    // SAFETY: as above.
+                    unsafe { libc::kill(pid, libc::SIGKILL) };
+                    assert!(!alive(pid), "node did not stop within {STOP_TIMEOUT:?}");
+                    panic!("node did not stop within {STOP_TIMEOUT:?} of SIGTERM");
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
         // SAFETY: kill(2) with a pid of our own child that was not reaped yet.
         unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
         let deadline = Instant::now() + STOP_TIMEOUT;
@@ -290,6 +482,20 @@ impl Drop for Node {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+        // The process of a handover: the successor, or one that a failed
+        // handover left, found by its config file in its command line.
+        let config = self.config_path().display().to_string();
+        for pid in self.successor.take().into_iter().chain(self.try_pid()) {
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            if String::from_utf8_lossy(&cmdline).contains(&config) {
+                let mut status = 0;
+                // SAFETY: kill(2) and waitpid(2) on an integer pid.
+                unsafe {
+                    libc::kill(pid, libc::SIGKILL);
+                    libc::waitpid(pid, &mut status, 0);
+                }
+            }
         }
         if std::thread::panicking() {
             eprintln!(

@@ -4,7 +4,7 @@ rs_target := "x86_64-unknown-linux-musl"
 node_bin := "target/" + rs_target + "/release/miggidns"
 e2e_pg := "postgres://postgres:e2e@127.0.0.1:55432/postgres"
 # The tests against the control plane itself (its API with API tokens).
-direct_tests := "--test start --test accounts --test tokens --test zones --test node --test pools --test dnssec --test dns_update --test stats --test account_deletion --test usage --test golden --test hardening --test consistency --test quotas --test sync_limits --test exposure --test binds --test audit --test import --test secondary --test health --test moves --test nameservers --test standalone --test standing --test https_wildcard"
+direct_tests := "--test start --test accounts --test tokens --test zones --test node --test pools --test dnssec --test dns_update --test stats --test account_deletion --test usage --test golden --test hardening --test consistency --test quotas --test sync_limits --test exposure --test binds --test audit --test import --test secondary --test health --test moves --test nameservers --test standalone --test upgrade --test standing --test https_wildcard"
 
 # Format and lint everything, warnings are errors
 check:
