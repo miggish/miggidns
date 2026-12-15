@@ -151,7 +151,10 @@ async fn a_zone_moves_with_its_records_and_keys() {
         node.eventually("www.example.com.", "192.0.2.1", Duration::from_secs(10))
             .await;
     }
-    assert_eq!(beas.answer("www.example.com.").await, "REFUSED");
+    // bea's node may still be starting: it serves no zone of main's, so it
+    // refuses once it answers at all.
+    beas.eventually("www.example.com.", "REFUSED", Duration::from_secs(10))
+        .await;
 
     // Instance admins only: the accounts' own tokens may not, nobody
     // without a token may.
