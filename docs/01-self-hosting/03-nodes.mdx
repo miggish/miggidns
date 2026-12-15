@@ -125,6 +125,9 @@ systemctl enable --now miggidns
 journalctl -u miggidns -f
 ```
 
+To install a new binary later without dropping queries, see
+[Upgrades](/miggidns/self-hosting/upgrades).
+
 A healthy start logs `Listening`, `Connecting to management` and then
 `Applied snapshot … zones=… records=…`. Check it from outside:
 

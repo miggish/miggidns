@@ -1,0 +1,100 @@
+---
+title: Upgrades
+description: Replace the node binary without dropping a query, and roll back the same way.
+---
+
+`miggidns upgrade` replaces the binary of a running node (edge or standalone) without a gap.
+The running node hands its listening sockets to the new process, which loads the zones and
+starts answering before the old one stops reading. No query is lost, nothing binds port 53
+again, and the node's BGP or anycast announcement stays as it is.
+
+## Deploying a new binary
+
+Install the new binary at the path the node runs from, atomically, then upgrade. Run it as
+root or as the `miggidns` user.
+
+```sh
+install -m 0755 miggidns /usr/local/bin/miggidns.new
+mv -f /usr/local/bin/miggidns.new /usr/local/bin/miggidns   # atomic; the running one is unaffected
+miggidns upgrade --binary /usr/local/bin/miggidns
+```
+
+`upgrade` first runs the binary with `--version` and `check` against the running config, and
+stops if either fails; the old process is not touched. It then asks the node to hand over and
+waits. It exits 0 only once the new process serves and the old one has exited. Before the old
+one exits, it finishes its open TCP connections and zone transfers, for at most 10 seconds.
+
+The new process has 15 seconds to get ready. If it does not, or it exits, the old process keeps
+serving and `upgrade` exits 1.
+
+The `--binary` path has to be the one the running node was started from. If it is not,
+`upgrade` refuses and tells you to install the binary there first. Replace the file itself
+(`mv` as above); a deploy that points a symlink at another file is refused.
+
+<Callout type="info" title="Edge nodes">
+  The new process serves the zones it loaded at once. Zone sync, heartbeats, health checks and
+  statistics move over as soon as it serves: the old process stops them, closes the database
+  and tells the new one, which reloads the zones and opens its own connection to the control
+  plane. Only one process writes the database and talks to the control plane, and sync
+  catches up within moments, not after the old process's open connections are finished.
+</Callout>
+
+## A deploy script with rollback
+
+```sh title="deploy-miggidns.sh"
+#!/bin/sh
+set -eu
+new=$1                                     # the new binary
+bin=/usr/local/bin/miggidns
+
+cp -p "$bin" "$bin.prev"
+install -m 0755 "$new" "$bin.new" && mv -f "$bin.new" "$bin"
+
+if ! miggidns upgrade --binary "$bin"; then
+    echo "upgrade failed, rolling back" >&2
+    mv -f "$bin.prev" "$bin"
+    miggidns upgrade --binary "$bin" || systemctl restart miggidns
+    exit 1
+fi
+rm -f "$bin.prev"
+```
+
+A rollback is the same operation: put the previous binary back at that path and run `upgrade`
+again. This works only back to a version that has `upgrade`; to go back further, restart. If `upgrade` itself cannot run, `systemctl restart miggidns` is the fallback; it drops
+queries for a moment.
+
+## When it refuses
+
+The new process refuses the handover, and the old one keeps serving, if the listen addresses
+or the thread count (`MIGGIDNS_THREADS` or the number of cores) differ from the running
+node's. Each thread owns its sockets, so these cannot be handed over. `upgrade` fails with
+`listen addresses or thread count changed; restart instead of upgrade`. Restart the node
+instead (`systemctl restart miggidns`).
+
+The new process starts with the running node's environment, so a change in
+`/etc/default/miggidns` (such as `MIGGIDNS_THREADS`) takes effect only with a restart.
+
+The node ignores a request to hand over (and logs it) while a handover is running, or while
+the running process is still waiting for its own predecessor to exit. `upgrade` returns only
+after the old process has exited, so upgrades run one after the other do not meet this.
+
+## Under systemd
+
+The unit of the release is `Type=notify` with `NotifyAccess=all`, so systemd follows the
+node to its new process. `systemctl reload miggidns` triggers the same handover as `upgrade`,
+without the checks and without waiting for the result.
+
+<Callout type="warning" title="The first upgrade needs a restart">
+  A node that runs a version without `upgrade` cannot hand over. For the first switch to a
+  version that has it, install the updated unit, run `systemctl daemon-reload` and restart the
+  node once as usual. Upgrades after that need no restart.
+</Callout>
+
+## Files
+
+The node keeps two files in its state directory (`/var/lib/miggidns`):
+
+| File | Content |
+| --- | --- |
+| `miggidns.pid` | The pid of the serving process, written once it serves. `upgrade` finds the node with it |
+| `miggidns.upgrade` | `failed: <reason>` when a handover failed. `upgrade` shows it and removes it before the next try |

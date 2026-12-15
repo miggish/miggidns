@@ -62,6 +62,9 @@ systemctl daemon-reload
 systemctl enable --now miggidns
 ```
 
+A new binary replaces the running one without dropping queries, see
+[Upgrades](/miggidns/self-hosting/upgrades).
+
 Commands that change zones wait for each other (up to 10 seconds), so two at once cannot both
 pass the checks.
 Run the zone and record commands as the service user, so the database stays its own:
