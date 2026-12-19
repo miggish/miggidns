@@ -3,7 +3,7 @@
 //! throughout, the accounts' own pools hand it over, and everything that
 //! belongs to the sending account (TSIG keys, health checks), the receiving
 //! account's standing and overlapping zones in shared pools refuse it. A
-//! zone the sending account's free tier kept off a shared pool is served
+//! zone the sending account's standing kept off a shared pool is served
 //! there again, and the accounts' health checks follow their zones.
 
 use std::{
@@ -557,7 +557,7 @@ async fn a_zone_off_a_shared_pool_for_the_free_tier_is_served_there_again() {
     shared
         .eventually("www.free.example.", "192.0.2.1", Duration::from_secs(10))
         .await;
-    // The sending account's free tier serves the other zone only: this one
+    // The sending account's standing serves the other zone only: this one
     // is suspended in the shared pool, off its node.
     let free = AccountStanding {
         served: Some(vec!["kept.example".into()]),
@@ -576,7 +576,7 @@ async fn a_zone_off_a_shared_pool_for_the_free_tier_is_served_there_again() {
     };
     assert_eq!(state(&pools).as_deref(), Some("suspended"), "{pools:?}");
 
-    // The receiving account has no free tier: the zone is active in the
+    // The receiving account has no served list: the zone is active in the
     // shared pool again, and its node gets it whole.
     assert!(blocked(admin, main, "free.example", other).await.is_empty());
     admin.move_zone(main, "free.example", other).await.unwrap();

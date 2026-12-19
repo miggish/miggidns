@@ -17,7 +17,7 @@ pub struct Model {
 
 /// The state of a zone that its pool's nodes serve.
 pub const ACTIVE: &str = "active";
-/// Taken off the pool's nodes for its account's standing (free tier); the
+/// Taken off the pool's nodes for its account's standing; the
 /// name stays reserved in the pool.
 pub const SUSPENDED: &str = "suspended";
 

@@ -1521,7 +1521,7 @@ pub async fn update(
             )
             .await?;
             if after.stopped {
-                // Off the nodes: they get it with the account's billing.
+                // Off the nodes: they get it when the account limit permits.
                 return Ok((after, None));
             }
             update.health_checks = vec![after.proto(pb::UpdateType::Update)];

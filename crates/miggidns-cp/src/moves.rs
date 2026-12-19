@@ -173,7 +173,7 @@ async fn move_in_tx(
             continue;
         }
         // A shared pool: the zone stays. Suspended for the sending account's
-        // free tier, it is served again (the receiving account's served
+        // served list, it is served again (the receiving account's served
         // zones include it, or the check refused).
         let update = if state == zone_pool::SUSPENDED {
             tx.execute_raw(statement(
@@ -472,15 +472,13 @@ fn standing_blockers(
     {
         found.push(blocker(
             Kind::ZoneLimit,
-            format!(
-                "The receiving account is at its limit of {limit} zones; more need billing set up"
-            ),
+            format!("The receiving account is at its limit of {limit} zones"),
         ));
     }
     if standing.paused {
         found.push(blocker(
             Kind::Paused,
-            "The receiving account is paused for an unpaid invoice: it takes no new zones".into(),
+            "The receiving account is paused: it takes no new zones".into(),
         ));
     }
     if let Some(served) = &standing.served
@@ -488,9 +486,7 @@ fn standing_blockers(
     {
         found.push(blocker(
             Kind::FreeTier,
-            format!(
-                "The receiving account is on the free tier and zone {name} is not one it serves"
-            ),
+            format!("The receiving account does not serve zone {name}"),
         ));
     }
     found
@@ -581,7 +577,7 @@ mod tests {
             kinds(&standing_blockers("a.example", 1, 0, Some(&full))),
             [Kind::ZoneLimit, Kind::Paused, Kind::FreeTier]
         );
-        // Served by name, and a free zone left: only the free tier's rule.
+        // Served by name, and a free zone left: only the served list applies.
         let free = AccountStanding {
             served: Some(vec!["a.example".into()]),
             ..AccountStanding::default()

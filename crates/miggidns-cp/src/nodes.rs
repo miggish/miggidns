@@ -508,7 +508,7 @@ pub async fn register(
     if now > expires || limit.is_some_and(|l| l > 0 && usage >= l) {
         return Err("setup key not valid".into());
     }
-    // The account's standing (billing): no new node while paused or beyond
+    // The account's standing: no new node while paused or beyond
     // its own-node limit. Counted under the account's row lock.
     if let Some(account) = &counted {
         let nodes: i64 = db

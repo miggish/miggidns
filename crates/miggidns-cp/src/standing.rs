@@ -1,7 +1,7 @@
-//! What the gateway's billing allows an account (`PUT
+//! What the operator allows an account (`PUT
 //! /instance/accounts/{account}/standing`, instance admins): the most zones
 //! and own nodes it may have, paused (no new zones or nodes at all), and
-//! the zones served while it is on the free tier. It also limits health
+//! the zones served when serving is restricted. It also limits health
 //! checks: only the oldest `health_check_limit` run
 //! ([`crate::health::reconcile`]); the others are stopped (off the nodes, so
 //! records that use them fail open). An account without a standing has none of
@@ -19,7 +19,6 @@ use std::collections::HashSet;
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
 };
 use miggidns_api::types::{AccountStanding, AccountStandingEntry};
 use miggidns_dns::record;
@@ -75,17 +74,17 @@ pub async fn check_zones(
         return Ok(());
     };
     if standing.paused {
-        return Err(ApiError::new(
-            StatusCode::PAYMENT_REQUIRED,
-            "The account is paused for an unpaid invoice: no new zones until it is paid",
+        return Err(ApiError::standing(
+            "account_paused",
+            "The account is paused: no new zones",
         ));
     }
     if let Some(limit) = standing.zone_limit
         && zones > u64::from(limit)
     {
-        return Err(ApiError::new(
-            StatusCode::PAYMENT_REQUIRED,
-            format!("More than {limit} zones need billing set up for the account"),
+        return Err(ApiError::standing(
+            "zone_limit",
+            format!("The account has reached its limit of {limit} zones"),
         ));
     }
     Ok(())
@@ -106,9 +105,9 @@ pub async fn check_health_checks(
         return Ok(());
     };
     if checks > u64::from(limit) {
-        return Err(ApiError::new(
-            StatusCode::PAYMENT_REQUIRED,
-            format!("More than {limit} health checks need billing set up for the account"),
+        return Err(ApiError::standing(
+            "health_check_limit",
+            format!("The account has reached its limit of {limit} health checks"),
         ));
     }
     Ok(())
@@ -130,15 +129,13 @@ pub async fn check_nodes(
         return Ok(());
     };
     if standing.paused {
-        return Err(format!(
-            "{REFUSED}the account is paused for an unpaid invoice: no new nodes"
-        ));
+        return Err(format!("{REFUSED}the account is paused: no new nodes"));
     }
     if let Some(limit) = standing.node_limit
         && nodes > u64::from(limit)
     {
         return Err(format!(
-            "{REFUSED}more than {limit} own nodes need billing set up for the account"
+            "{REFUSED}the account has reached its limit of {limit} own nodes"
         ));
     }
     Ok(())

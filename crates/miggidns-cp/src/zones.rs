@@ -153,7 +153,7 @@ pub async fn create(
                     format!("Account is at its limit of {max_zones} zones"),
                 ));
             }
-            // What the gateway's billing allows (paused, the free tier).
+            // Enforce the account's pause and zone limit.
             crate::standing::check_zones(tx, &owner, zones + 1).await?;
             let exists = zone::Entity::find()
                 .filter(zone::Column::Name.eq(name.as_str()))

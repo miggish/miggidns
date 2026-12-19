@@ -726,7 +726,7 @@ async fn stopped(db: &TestDb) -> Vec<bool> {
         .collect()
 }
 
-/// An account whose paid contract ended runs only its oldest checks (the
+/// An account with a reduced limit runs only its oldest checks (the
 /// standing's `health_check_limit`): the others are taken off the nodes and
 /// their records answer as with no check (fail open), no new ones are made
 /// beyond the limit (402), a deleted check lets the next one run, and a
@@ -835,13 +835,12 @@ async fn checks_beyond_the_limit_stop_and_come_back() {
     )
     .await;
     // Nothing new beyond the limit; the stopped one can still be changed.
-    let (status, message) = api_error(
-        client
-            .create_health_check(account, &fast("more", &up))
-            .await,
-    );
-    assert_eq!(status, 402, "{message}");
-    assert!(message.contains("billing"), "{message}");
+    let error = client
+        .create_health_check(account, &fast("more", &up))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), Some(402));
+    assert_eq!(error.code(), Some("health_check_limit"));
     client
         .update_health_check(
             account,

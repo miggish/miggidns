@@ -1,4 +1,4 @@
-//! What billing counts, from the outside: every change of an account's
+//! Resource usage, from the outside: every change of an account's
 //! zones, own nodes and health checks is logged with the counts after it,
 //! and
 //! `GET /instance/usage` answers each account's highest counts per UTC day, for

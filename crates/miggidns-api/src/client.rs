@@ -1364,7 +1364,13 @@ fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
 /// text.
 fn api_error(status: StatusCode, body: &[u8]) -> Error {
     let message = match serde_json::from_slice::<ErrorBody>(body) {
-        Ok(body) => body.error.message,
+        Ok(body) => {
+            return Error::Api {
+                status: status.as_u16(),
+                code: body.error.code,
+                message: body.error.message,
+            };
+        }
         Err(_) => match std::str::from_utf8(body).map(str::trim) {
             Ok(text) if !text.is_empty() && text.len() <= 512 => text.to_owned(),
             _ => status

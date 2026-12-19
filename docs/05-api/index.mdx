@@ -4,7 +4,7 @@ description: The miggiDNS HTTP API. Tokens and scopes, errors, conventions and e
 ---
 
 Everything in miggiDNS goes through one HTTP API on the control plane: accounts, zones,
-records, DNSSEC, TSIG keys, nodes, pools and stats. The dashboard uses it too.
+records, DNSSEC, TSIG keys, nodes, pools and stats.
 
 ```bash
 curl -s https://cp.example.com/accounts/$ACCOUNT/zones \
@@ -124,6 +124,7 @@ Errors are JSON with the message and the status:
 | --- | --- |
 | `400` | The body is no JSON object (`invalid body`), or a value is wrong. The message says which |
 | `401` | No token, or a token that does not exist (`Not Authorized`) |
+| `402` | An account restriction. Read `error.code` for `account_paused`, `zone_limit`, `health_check_limit` or `zone_not_served`. Older servers may omit the code. |
 | `403` | The token's scope or account does not allow it (`Forbidden`) |
 | `404` | The account, zone or other object does not exist. A path no route has answers `404 page not found` as plain text |
 | `409` | It clashes with what is there, such as a record next to a CNAME or a zone that exists |

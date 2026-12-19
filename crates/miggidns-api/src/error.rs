@@ -9,8 +9,7 @@ pub enum Error {
     Api {
         /// The HTTP status.
         status: u16,
-        /// A machine-readable code; the control plane sends none, so it is
-        /// always `None` here.
+        /// A machine-readable code.
         code: Option<String>,
         /// The control plane's message, or the body's text or the status
         /// text when the answer was not an error body.
@@ -40,9 +39,7 @@ impl Error {
         }
     }
 
-    /// The error code of an [`Error::Api`]; the control plane sends none, so
-    /// this is always `None` (kept for the same surface as other service
-    /// clients).
+    /// The error code of an [`Error::Api`].
     pub fn code(&self) -> Option<&str> {
         match self {
             Self::Api { code, .. } => code.as_deref(),

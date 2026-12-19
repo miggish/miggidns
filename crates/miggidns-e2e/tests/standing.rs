@@ -1,5 +1,5 @@
-//! An account's standing (the gateway's billing): limits on new zones,
-//! paused, and the free tier, where only the served zones stay on the
+//! An account's standing: limits on new zones,
+//! paused, and restricted serving, where only the served zones stay on the
 //! nodes and the others keep their names.
 
 use miggidns_api::types::{AccountStanding, NewSetupKey, NewZone};
@@ -52,9 +52,12 @@ async fn a_standing_limits_new_zones_and_serves_only_the_picked_ones() {
         .await
         .unwrap();
     // Beyond the limit: 402; existing zones stay.
-    let (status, message) = api_error(client.create_zone(account, &zone("c.example")).await);
-    assert_eq!(status, 402, "{message}");
-    assert!(message.contains("billing"), "{message}");
+    let error = client
+        .create_zone(account, &zone("c.example"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), Some(402));
+    assert_eq!(error.code(), Some("zone_limit"));
     // Paused: no new zone at all.
     let paused = AccountStanding {
         paused: true,
@@ -65,10 +68,14 @@ async fn a_standing_limits_new_zones_and_serves_only_the_picked_ones() {
         .put_standing(account, &paused)
         .await
         .unwrap();
-    let (status, message) = api_error(client.create_zone(account, &zone("c.example")).await);
-    assert_eq!(status, 402, "{message}");
+    let error = client
+        .create_zone(account, &zone("c.example"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), Some(402));
+    assert_eq!(error.code(), Some("account_paused"));
 
-    // The free tier: only a.example served; b.example off the nodes.
+    // Restricted serving: only a.example served; b.example off the nodes.
     let dropped = AccountStanding {
         paused: true,
         served: Some(vec!["A.Example.".into()]),
@@ -97,8 +104,12 @@ async fn a_standing_limits_new_zones_and_serves_only_the_picked_ones() {
         .unpublish_zone(account, "b.example", &edge)
         .await
         .unwrap();
-    let (status, message) = api_error(client.publish_zone(account, "b.example", &edge).await);
-    assert_eq!(status, 402, "{message}");
+    let error = client
+        .publish_zone(account, "b.example", &edge)
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), Some(402));
+    assert_eq!(error.code(), Some("zone_not_served"));
     let zones = client.list_zones(account).await.unwrap();
     assert_eq!(zones.len(), 2);
 
@@ -156,7 +167,7 @@ async fn a_standing_limits_new_own_nodes() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(said.contains("billing"), "{said}");
+    assert!(said.contains("limit"), "{said}");
     // Paused: none at all, whatever the limit.
     let paused = AccountStanding {
         paused: true,

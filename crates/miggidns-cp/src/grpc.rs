@@ -578,7 +578,7 @@ impl ControlPlaneService for NodeService {
             })
             .await;
         if let Err(e) = registered {
-            // A valid key, refused for the account's standing (billing):
+            // A valid key, refused for the account's standing:
             // its holder may know why.
             if let sea_orm::TransactionError::Transaction(e) = &e
                 && let Some(why) = e.strip_prefix(crate::standing::REFUSED)

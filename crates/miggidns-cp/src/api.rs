@@ -54,13 +54,14 @@ impl AppState {
 }
 
 /// An error answer: `{"error":{"message":"...","status":404}}`. Clients
-/// and tests compare the messages verbatim.
+/// can use the optional error code without parsing the message.
 #[derive(Debug)]
 pub struct ApiError {
     pub status: StatusCode,
     pub message: Cow<'static, str>,
     /// The message as plain text, as for a path no route matches.
     plain: bool,
+    code: Option<&'static str>,
     /// Seconds for a `Retry-After` header: the request may well work then.
     retry_after: Option<u32>,
 }
@@ -73,8 +74,16 @@ impl ApiError {
         ApiError {
             status,
             message: message.into(),
+            code: None,
             plain: false,
             retry_after: None,
+        }
+    }
+
+    pub fn standing(code: &'static str, message: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            code: Some(code),
+            ..Self::new(StatusCode::PAYMENT_REQUIRED, message)
         }
     }
 
@@ -83,6 +92,7 @@ impl ApiError {
         ApiError {
             status: StatusCode::NOT_FOUND,
             message: Cow::Borrowed("404 page not found"),
+            code: None,
             plain: true,
             retry_after: None,
         }
@@ -158,9 +168,12 @@ impl IntoResponse for ApiError {
             )
                 .into_response();
         }
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "error": { "message": self.message, "status": self.status.as_u16() }
         });
+        if let Some(code) = self.code {
+            body["error"]["code"] = code.into();
+        }
         let mut response = (self.status, Json(body)).into_response();
         if let Some(seconds) = self.retry_after {
             response
@@ -262,6 +275,19 @@ pub fn check_name(name: &str, what: &str) -> Result<String, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn standing_response_has_a_machine_readable_code() {
+        let err = ApiError::standing("zone_limit", "limit reached");
+        let response = err.into_response();
+        assert_eq!(response.status(), StatusCode::PAYMENT_REQUIRED);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let decoded: miggidns_api::types::ErrorBody = serde_json::from_slice(&body).unwrap();
+        assert_eq!(decoded.error.code.as_deref(), Some("zone_limit"));
+        assert_eq!(decoded.error.message, "limit reached");
+    }
 
     #[test]
     fn no_free_connection_is_503_with_retry_after() {

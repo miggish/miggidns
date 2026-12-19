@@ -1,4 +1,4 @@
-//! What billing counts: an account's zones, its own nodes (the nodes of
+//! Resource usage: an account's zones, its own nodes (the nodes of
 //! the pools it owns) and its health checks.
 //!
 //! Every write that changes either count appends the counts after it to

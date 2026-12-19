@@ -891,6 +891,9 @@ pub struct ErrorBody {
 /// An error as the control plane reports it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiError {
+    /// Stable reason for a refusal, when supplied by the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// A short message for people, e.g. `Zone not found`.
     pub message: String,
     /// The HTTP status, repeated.
@@ -1596,7 +1599,7 @@ pub struct CreatedApiToken {
     pub secret: String,
 }
 
-/// What billing counts, per account and UTC day (`GET /instance/usage`,
+/// Resource usage, per account and UTC day (`GET /instance/usage`,
 /// instance admins). Unlike the rest of the API its fields are snake_case.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageDays {
@@ -1627,7 +1630,7 @@ pub struct UsageDay {
 }
 
 /// An account's standing (`PUT /instance/accounts/{account}/standing`,
-/// instance admins: the gateway's billing). Without one an account has no
+/// instance admins only). Without one an account has no
 /// limits of this kind. `zone_limit` / `node_limit`: the most zones / own
 /// nodes it may have (new ones beyond are refused, existing ones stay);
 /// `paused`: no new zones or nodes at all; `served`: only these zones are
@@ -1724,8 +1727,8 @@ pub enum ZoneMoveBlockerKind {
     ZoneLimit,
     /// The receiving account is paused: it takes no new zones.
     Paused,
-    /// The receiving account is on the free tier and its served zones do
-    /// not include this one.
+    /// The receiving account does not serve this zone. The wire name
+    /// is retained for compatibility.
     FreeTier,
     /// A zone of a third account overlaps the zone (same name, parent or
     /// child) in a shared pool the zone is served by. `id`: that zone's

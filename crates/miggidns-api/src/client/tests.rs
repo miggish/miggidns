@@ -780,3 +780,16 @@ async fn health_checks() {
         requests[3]
     );
 }
+
+#[test]
+fn refusal_codes_survive_decoding() {
+    for code in ["account_paused", "future_reason"] {
+        let body = serde_json::json!({"error":{"status":402,"message":"restricted","code":code}});
+        let err = api_error(
+            StatusCode::PAYMENT_REQUIRED,
+            &serde_json::to_vec(&body).unwrap(),
+        );
+        assert_eq!(err.code(), Some(code));
+    }
+    assert_eq!(api_error(StatusCode::NOT_FOUND, b"not found").code(), None);
+}

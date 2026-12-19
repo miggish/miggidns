@@ -269,7 +269,7 @@ impl MigrationName for M20261122Usage {
     }
 }
 
-/// What billing counts: every change of an account's zones and own nodes
+/// Resource usage: every change of an account's zones and own nodes
 /// (the counts after it), appended in the change's transaction, and per UTC
 /// day the highest counts, computed from those changes. Neither refers to
 /// the accounts: their rows outlive a deleted account. Each account there
@@ -504,9 +504,9 @@ impl MigrationName for M20261129AccountStandings {
     }
 }
 
-/// What the gateway's billing allows an account (`PUT
+/// What the operator allows an account (`PUT
 /// /instance/accounts/{account}/standing`): limits on zones and own nodes,
-/// paused, and the zones served while it is on the free tier. No row: no
+/// paused, and the zones served under a restriction. No row: no
 /// such limits.
 #[async_trait]
 impl MigrationTrait for M20261129AccountStandings {
@@ -663,7 +663,7 @@ impl MigrationName for M20261210HealthCheckUsage {
     }
 }
 
-/// What billing counts gets the health checks ([`crate::usage`]): each
+/// Usage includes health checks ([`crate::usage`]): each
 /// change row the account's checks after it, each day the most it had (0
 /// before: not counted then). Each account with checks starts with its
 /// counts now (`seed`).
@@ -703,7 +703,7 @@ impl MigrationName for M20261210HealthCheckLimit {
     }
 }
 
-/// An account whose paid contract ended runs only its oldest checks: the
+/// An account with a reduced limit runs only its oldest checks: the
 /// standing's `health_check_limit` ([`crate::standing`]), and which checks it
 /// took off the nodes (`stopped`, [`crate::health::reconcile`]).
 #[async_trait]

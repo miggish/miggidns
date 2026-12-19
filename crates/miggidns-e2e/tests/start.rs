@@ -26,7 +26,7 @@ fn known_drift(line: &str) -> bool {
         || line.contains("zone_transfers")
         || line.starts_with("column zones.kind ")
         || line.contains("zones_kind_not_null")
-        // m20261129_090000: the accounts' standings (the gateway's billing).
+        // m20261129_090000: the accounts' standings.
         || line.contains("account_standings")
         // m20261129_093000_health: health checks, weights and checks of records.
         || line.contains("health_checks")

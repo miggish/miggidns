@@ -102,17 +102,17 @@ pub async fn activate(
     zone: &zone::Model,
     pool: &str,
 ) -> Result<(), ApiError> {
-    // An account on the free tier serves only its picked zones: no other
+    // An account with a served list serves only those zones: no other
     // one goes (back) onto a pool's nodes, by create or publish.
     if let Some(served) = crate::standing::of(db, &zone.account_id)
         .await?
         .and_then(|standing| standing.served)
         && !served.contains(&zone.name)
     {
-        return Err(ApiError::new(
-            StatusCode::PAYMENT_REQUIRED,
+        return Err(ApiError::standing(
+            "zone_not_served",
             format!(
-                "Zone {} is not served while the account is on the free tier",
+                "Zone {} is not served under the account's current restrictions",
                 zone.name
             ),
         ));
@@ -127,7 +127,7 @@ pub async fn activate(
     let taken = zone_pool::Entity::find()
         .filter(zone_pool::Column::PoolId.eq(pool))
         .filter(zone_pool::Column::ZoneName.eq(zone.name.as_str()))
-        // A suspended zone (its account on the free tier) keeps its name.
+        // A suspended zone keeps its name.
         .filter(zone_pool::Column::State.is_in([zone_pool::ACTIVE, zone_pool::SUSPENDED]))
         .count(db)
         .await?;
