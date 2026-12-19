@@ -28,6 +28,12 @@
 //! each. ALIAS is written as `ALIAS`, which only miggiDNS (and
 //! PowerDNS) load; the file says so in its header.
 
+/// Reserved example names for generated SOAs until the operator configures both
+/// fields.
+pub const DEFAULT_SOA_MNAME: &str = "ns1.example.";
+/// Placeholder for the responsible mailbox in DNS name form.
+pub const DEFAULT_SOA_RNAME: &str = "hostmaster.example.";
+
 mod lexer;
 mod parse;
 #[cfg(test)]

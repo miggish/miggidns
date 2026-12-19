@@ -59,8 +59,8 @@ miggidns-cp start --grpc-url https://cp.example.com:50051 --dns-update-listen :8
 | `--dns-update-listen` | `MIGGIDNS_DNS_UPDATE_LISTEN` | off | `host:port`, or `:port` for every address, to take RFC 2136 updates on, UDP and TCP |
 | `--dnssec-resolver` | `MIGGIDNS_DNSSEC_RESOLVERS` | `/etc/resolv.conf` | Recursive resolver (`host` or `host:port`) for looking up DS records at a signed zone's parent. Repeatable; comma-separated in the environment |
 | `--api-prefix` | `MIGGIDNS_API_PREFIX` | `/api` | The API answers at the root and also under this path. Empty: only at the root |
-| `--soa-mname` | `MIGGIDNS_SOA_MNAME` | `ns1.miggidns.com.` | The primary nameserver in the SOA of zone exports and of the NOTIFYs to secondaries. **Set it** to the nodes' `soa_mname` |
-| `--soa-rname` | `MIGGIDNS_SOA_RNAME` | `dns.miggi.sh.` | The mailbox in that SOA, as an email address or in DNS form. **Set it** to the nodes' `soa_rname` |
+| `--soa-mname` | `MIGGIDNS_SOA_MNAME` | `ns1.example.` | The primary nameserver in the SOA of zone exports and of the NOTIFYs to secondaries. **Set it** to the nodes' `soa_mname` |
+| `--soa-rname` | `MIGGIDNS_SOA_RNAME` | `hostmaster.example.` | The mailbox in that SOA, as an email address or in DNS form. **Set it** to the nodes' `soa_rname` |
 | `--transfer-source` | `MIGGIDNS_TRANSFER_SOURCE` | the system's choice | Address that transfers from the primaries of [secondary zones](/miggidns/secondary-dns) and NOTIFYs to secondaries are sent from: at most one IPv4 and one IPv6 address. Set it to the address the primaries allow |
 
 `miggidns-cp start --help` lists every flag, also the limits: records per zone, zones and health

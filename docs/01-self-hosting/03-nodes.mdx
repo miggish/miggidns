@@ -37,8 +37,7 @@ install -m 0755 miggidns-x86_64-linux-musl /usr/local/bin/miggidns   # or the bi
 A node registers once, with a **join token**. The token starts with `mgd1_` and carries the
 control plane's gRPC URL, the SHA-256 of its CA and a setup key. Make one with a setup key:
 
-- for the account's own pool: `POST /accounts/{account}/setup-keys` (scope `write`), or
-  **Setup keys** in the dashboard
+- for the account's own pool: `POST /accounts/{account}/setup-keys` (scope `write`)
 - for a shared pool: `POST /instance/pools/{pool}/setup-keys` (instance admin)
 
 ```bash
@@ -99,8 +98,8 @@ update_forward = "cp.example.com:8053"
 | `management_url` | from the state file | The control plane's gRPC URL, `https://host:port`, if it moved since the node registered |
 | `update_forward` | empty | The control plane's update listener (`host:port`). Signed RFC 2136 updates go there. Empty: updates answer `NOTIMP` |
 | `db` | `dns.db` | The zone database. Created on start, filled by the sync |
-| `soa_mname` | `ns1.miggidns.com.` | The primary nameserver named in every zone's SOA. **Set it** to your own |
-| `soa_rname` | `dns.miggi.sh.` | The SOA mailbox, as an email address or in DNS form. **Set it** to your own |
+| `soa_mname` | `ns1.example.` | The primary nameserver named in every zone's SOA. **Set it** to your own |
+| `soa_rname` | `hostmaster.example.` | The SOA mailbox, as an email address or in DNS form. **Set it** to your own |
 | `negative_ttl` | `300` | How long resolvers cache NXDOMAIN and NODATA, in seconds (the SOA MINIMUM) |
 | `alias_resolver` | `/etc/resolv.conf` | Recursive resolvers (`IP[:port]`) for [ALIAS](/miggidns/records#alias) targets outside the served zones |
 | `keys`, `dnssec` | `./keys`, `false` | BIND key files for zones the control plane does not sign, such as a [standalone node](/miggidns/self-hosting/standalone#dnssec)'s. Zones signed by the control plane need neither |

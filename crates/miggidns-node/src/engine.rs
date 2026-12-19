@@ -66,8 +66,8 @@ pub struct SoaConfig {
 impl Default for SoaConfig {
     fn default() -> Self {
         SoaConfig {
-            mname: Name::from_text("ns1.miggidns.com.").unwrap(),
-            rname: Name::from_text("dns.miggi.sh.").unwrap(),
+            mname: Name::from_text(miggidns_dns::zonefile::DEFAULT_SOA_MNAME).unwrap(),
+            rname: Name::from_text(miggidns_dns::zonefile::DEFAULT_SOA_RNAME).unwrap(),
             refresh: 86400,
             retry: 7200,
             expire: 1209600,

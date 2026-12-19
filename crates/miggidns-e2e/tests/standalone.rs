@@ -266,7 +266,7 @@ async fn import_and_export() {
     let serial = serial(&node, "example.org.").await;
     assert!(
         export.contains(&format!(
-            "@\t300\tIN\tSOA\tns1.miggidns.com. dns.miggi.sh. (\n\t\t\t\t{serial} ; serial\n"
+            "@\t300\tIN\tSOA\tns1.example. hostmaster.example. (\n\t\t\t\t{serial} ; serial\n"
         )),
         "{export}"
     );

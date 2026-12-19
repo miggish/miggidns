@@ -285,7 +285,7 @@ impl RunningNode {
             &conf,
             format!(
                 "id = \"ns-diff\"\nlisten = [\"{addr}\"]\ndb = {db:?}\nkeys = {keys:?}\n\
-                 dnssec = true\nalias_resolver = [\"{upstream}\"]\nupdate_forward = \
+                 soa_mname = \"ns1.miggidns.com.\"\nsoa_rname = \"dns.miggi.sh.\"\ndnssec = true\nalias_resolver = [\"{upstream}\"]\nupdate_forward = \
                  \"{primary}\"\nstate = {:?}\nlog_level = \"error\"\n",
                 dir.path().join("state").join("state.json"),
             ),

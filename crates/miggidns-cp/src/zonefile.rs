@@ -95,8 +95,7 @@ const WRITE_CHUNK: usize = 1_000;
 /// match the nodes' `soa_mname` and `soa_rname`. The TTL is the
 /// negative-caching TTL, the minimum. The NOTIFYs of [`crate::notify`] carry
 /// it too.
-pub const DEFAULT_SOA_MNAME: &str = "ns1.miggidns.com.";
-pub const DEFAULT_SOA_RNAME: &str = "dns.miggi.sh.";
+pub use miggidns_dns::zonefile::{DEFAULT_SOA_MNAME, DEFAULT_SOA_RNAME};
 pub const SOA_REFRESH: u32 = 86_400;
 pub const SOA_RETRY: u32 = 7_200;
 pub const SOA_EXPIRE: u32 = 1_209_600;

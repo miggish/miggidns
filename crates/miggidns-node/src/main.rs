@@ -432,6 +432,13 @@ fn start(c: &config::Config, a: &StartArgs) -> Result<(), String> {
         }
     };
     let listen = c.listen_addrs()?;
+    if c.soa_mname == miggidns_dns::zonefile::DEFAULT_SOA_MNAME
+        || c.soa_rname == miggidns_dns::zonefile::DEFAULT_SOA_RNAME
+    {
+        warn!(
+            "SOA uses example names. Set soa_mname and soa_rname before delegating zones to this node."
+        );
+    }
     for w in c.listen_warnings() {
         warn!("{w}");
     }

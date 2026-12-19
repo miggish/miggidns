@@ -12,6 +12,12 @@ two modes:
 - **Edge**: many nodes kept in sync by a control plane, with the HTTP API, accounts, pools,
   DNSSEC key management and health checks. The rest of this page is about this mode.
 
+**Before starting or upgrading**, set `soa_mname` and `soa_rname` on every node.
+Use the same values for `--soa-mname` and `--soa-rname` on the control plane.
+The defaults `ns1.example.` and `hostmaster.example.` are placeholders. If you
+rely on inherited values, record your current SOA and configure those values
+explicitly before upgrading. Compare a served SOA with a zone export afterwards.
+
 With a control plane, you run:
 
 | What | Where | Needs |

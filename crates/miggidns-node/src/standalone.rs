@@ -1521,8 +1521,8 @@ mod tests {
         let soa = SoaConfig::default();
         assert_eq!(
             list_zones(s.conn(), &soa).unwrap(),
-            "example.com.\t300\tIN\tSOA\tns1.miggidns.com. dns.miggi.sh. 2026121400 86400 7200 1209600 300\n\
-             example.net.\t300\tIN\tSOA\tns1.miggidns.com. dns.miggi.sh. 2026121401 86400 7200 1209600 300\n"
+            "example.com.\t300\tIN\tSOA\tns1.example. hostmaster.example. 2026121400 86400 7200 1209600 300\n\
+             example.net.\t300\tIN\tSOA\tns1.example. hostmaster.example. 2026121401 86400 7200 1209600 300\n"
         );
         let out = s.remove_zone("example.net").unwrap();
         assert_eq!(out.text, "example.net.: removed with its 1 record\n");
@@ -1632,7 +1632,7 @@ mail IN A 192.0.2.25
         let text = export(s.conn(), &soa, "example.com", true).unwrap();
         assert!(
             text.contains(
-                "@\t120\tIN\tSOA\tns1.miggidns.com. dns.miggi.sh. (\n\t\t\t\t2026121400 ; serial\n"
+                "@\t120\tIN\tSOA\tns1.example. hostmaster.example. (\n\t\t\t\t2026121400 ; serial\n"
             ),
             "{text}"
         );

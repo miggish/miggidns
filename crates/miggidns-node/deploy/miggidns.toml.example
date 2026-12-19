@@ -95,10 +95,10 @@
 #dnssec = false
 
 # Primary nameserver named in every zone's SOA.
-#soa_mname = "ns1.miggidns.com."
+#soa_mname = "ns1.example."
 
 # SOA responsible mailbox, as an email address or in DNS form.
-#soa_rname = "dns.miggi.sh."
+#soa_rname = "hostmaster.example."
 
 # SOA MINIMUM for zones that store none: how long resolvers cache
 # NXDOMAIN/NODATA, in seconds.

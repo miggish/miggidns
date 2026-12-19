@@ -158,6 +158,13 @@ async fn run(start: config::Start) -> Result<(), Error> {
     {
         tracing::error!("apex NS backfill at start: {e}");
     }
+    if settings.soa_names.mname.as_ref() == zonefile::DEFAULT_SOA_MNAME
+        || settings.soa_names.rname.as_ref() == zonefile::DEFAULT_SOA_RNAME
+    {
+        tracing::warn!(
+            "SOA uses example names. Set --soa-mname and --soa-rname to match the nodes before exporting zones or sending NOTIFYs."
+        );
+    }
     if settings.health.allow_private {
         tracing::warn!(
             "--allow-private-health-targets: health checks may target private addresses (tests only)"
