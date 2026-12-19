@@ -36,17 +36,16 @@ picks up where it stopped.
 | **API token** | `miggidns_<id>_<secret>`. Works in one account with the scope `read`, `write` or `admin`. Instance admin tokens work in every account. |
 | **TSIG key** | Signs RFC 2136 dynamic updates, for example from an ACME client that solves DNS-01 challenges. |
 
-## Three ways to use it
+## Ways to run miggiDNS
 
 | | You run | Start here |
 | --- | --- | --- |
-| **On miggi** | Nothing. Add your domain under **Domains** in the miggi dashboard, then point its nameservers at miggiDNS at your registrar ([Nameservers](/miggidns/nameservers)) | The dashboard |
 | **Self-hosted** | A control plane with PostgreSQL, and nodes on your own servers | [Self-hosting](/miggidns/self-hosting) |
 | **Standalone** | One node on your own server, zones managed on the machine | [Standalone node](/miggidns/self-hosting/standalone) |
 
-Records work the same in all three. DNSSEC too, but a standalone node signs with key files you
+Records work the same in both modes. DNSSEC too, but a standalone node signs with key files you
 manage, where a control plane makes and keeps the keys. Dynamic updates, the API, health checks
-and secondary zones need a control plane: on miggi or self-hosted.
+and secondary zones need a control plane.
 
 <Callout type="note" title="Status">
   <Tag tone="warn">Preview</Tag> miggiDNS is at version 0.1 and in development. Flags, config

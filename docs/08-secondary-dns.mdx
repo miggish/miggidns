@@ -28,7 +28,6 @@ A primary is an IP address with an optional port (default 53). It must be a **pu
 address. `primaryKey` is optional but recommended: the transfers are then TSIG-signed. On your
 primary, allow transfers to the nodes' addresses with the same key.
 
-In the dashboard, create the zone as **Secondary** on the **Secondary** page.
 
 ### How it works
 
@@ -101,22 +100,3 @@ zone "example.com" {
 | --- | --- |
 | `GET, PUT, DELETE /accounts/{a}/zones/{z}/secondary`, `POST …/secondary/refresh` | `read` / `write` |
 | `GET, PUT, DELETE /accounts/{a}/zones/{z}/transfers` | `read` / `write` |
-
-The miggi API has them as `/v1/zones/{zone}/secondary` and `/v1/zones/{zone}/transfers`, with
-`zones:read` and `zones:write`, snake_case fields (`primary_key`) and the TSIG key routes
-`/v1/tsig-keys`.
-
-With the `miggi` CLI:
-
-```bash
-miggi tsig-keys create xfer                  # prints the secret once; use --zone to let it update zones
-miggi zones create example.com --secondary --primary 198.51.100.1 --key xfer
-miggi secondary example.com show
-miggi secondary example.com set --primary 198.51.100.1 --primary 198.51.100.2 --key xfer
-miggi secondary example.com refresh
-miggi secondary example.com remove           # becomes a primary zone, records stay
-
-miggi transfers example.com set --allow 198.51.100.0/24 --key xfer --notify 198.51.100.7
-miggi transfers example.com show
-miggi transfers example.com remove
-```

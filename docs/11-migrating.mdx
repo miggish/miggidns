@@ -10,20 +10,19 @@ The steps are the same for every provider. Only the way to get the zone data dif
 1. **Lower the TTLs.** Some days before the switch, set the TTL of the NS records at your
    registrar and of the records you will change to a few minutes. Resolvers keep the old
    nameservers for as long as the old NS records live.
-2. **Create the zone** in miggiDNS: add the domain under **Domains** in the dashboard, or
-   `POST /accounts/{a}/zones`.
+2. **Create the zone** with `POST /accounts/{a}/zones`.
 3. **Import the records** from a zone file. Run a **dry run** first and read the diff and the
    warnings: see [Import and export](/miggidns/import-export).
 4. **Check the zone against the old one.** Ask a miggiDNS nameserver directly, before the
    switch, and compare with the old provider:
 
    ```bash
-   dig +short A www.example.com @<nameserver from the dashboard>
-   dig +short MX example.com    @<nameserver from the dashboard>
+   dig +short A www.example.com @ns1.example.net
+   dig +short MX example.com    @ns1.example.net
    ```
 
-5. **Change the nameservers** at your registrar to the ones the dashboard shows for the
-   domain. Until the old NS records expire, resolvers ask either side, so keep the old zone
+5. **Change the nameservers** at your registrar to the ones listed in the zone’s
+   `nameservers` field. Until the old NS records expire, resolvers ask either side, so keep the old zone
    in place for at least as long as their TTL.
 6. **Handle DNSSEC** (below).
 7. **Raise the TTLs** again when everything works.

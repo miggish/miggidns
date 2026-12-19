@@ -20,8 +20,6 @@ servers will refuse the line.
 Zone files cannot hold [weights or health checks](/miggidns/health-checks). An export notes
 the record sets that have them in a comment, and an import keeps them on records that stay.
 
-In the dashboard, use **Export** on the zone page.
-
 ## Import
 
 ```bash
@@ -51,8 +49,7 @@ The answer is the diff:
 
 A **dry run** writes nothing and returns the same diff. A real import is one transaction: all
 of it applies or none of it, with one serial bump and one entry in the
-[audit log](/miggidns/audit-log-webhooks). In the dashboard, **Import** on the zone page shows
-this diff and asks you to confirm before it applies anything.
+[audit log](/miggidns/audit-log-webhooks).
 
 ### Merge or replace
 
@@ -89,26 +86,3 @@ file in one pass. A file must also fit the limits:
 <Callout type="note" title="Secondary zones">
   A [secondary zone](/miggidns/secondary-dns) is read-only. An import into it answers `409`.
 </Callout>
-
-## Through the miggi API and CLI
-
-The miggi API takes API tokens: `GET /v1/zones/{zone}/export` needs the scope `zones:read`,
-`POST /v1/zones/{zone}/import` needs `records:write` (a dry run too). Fields are snake_case
-there (`dry_run`), and the file can be the body (`text/dns`) with `?mode=&dry_run=`.
-
-```bash
-curl -s -X POST "https://api.miggi.sh/v1/zones/example.com/import?mode=merge&dry_run=true" \
-  -H "Authorization: Bearer $MIGGI_TOKEN" -H "Content-Type: text/dns" \
-  --data-binary @example.com.zone
-```
-
-With the `miggi` CLI:
-
-```bash
-miggi zones export example.com -o example.com.zone
-miggi zones import example.com example.com.zone --dry-run   # prints the diff and warnings
-miggi zones import example.com example.com.zone --mode replace
-```
-
-`-` as the file reads stdin. A refused file prints each error with its line, writes nothing
-and exits `1`.

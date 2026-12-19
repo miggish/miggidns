@@ -26,18 +26,9 @@ curl -s -X POST $API/accounts/$ACCOUNT/health-checks -H "Authorization: Bearer $
 | `timeout` | Seconds to wait (default 10) |
 | `threshold` | Equal results in a row before a node changes its view (default 3) |
 
-In the dashboard, use **Health checks**.
-
-<Callout type="note" title="On miggi: included checks">
-  On miggi, every account includes 5 health checks. Each check beyond that costs €0.50 net per month,
-  billed per day by the day's highest number of checks. Beyond the included 5, creating a check
-  needs billing set up: without it the API answers `402` (`billing_required`, or
-  `billing_paused` while an invoice is unpaid). When the paid contract ends,
-  the checks beyond the 5 oldest stop: they are kept but no longer run, and records that use one
-  are answered as if the check were not there. They run again once billing is set up again.
-  The API marks such a check `stopped: true` (its state stays empty); the dashboard and the CLI show it as stopped.
-  A self-hosted control plane has no billing: `--max-health-checks-per-account` limits the checks.
-</Callout>
+The instance cap is `--max-health-checks-per-account`. If an operator lowers an
+account's standing limit, the oldest checks keep running. Other checks have
+`stopped: true` and their records answer as if no check were attached.
 
 ## Use a check on records
 
@@ -49,8 +40,7 @@ curl -s -X POST $API/accounts/$ACCOUNT/zones/example.com/records \
   -d '{"name":"www","type":"A","ttl":60,"data":"203.0.113.10","weight":100,"healthCheck":"<id>"}'
 ```
 
-A check that records use cannot be deleted (`409`). In the miggi API the fields are
-`weight` and `health_check`; `health_check: ""` clears it.
+A check that records use cannot be deleted (`409`).
 
 ## How a check is decided
 
@@ -83,16 +73,4 @@ and down. `GET …/health-checks/{id}` also lists each node's view.
 ## Routes
 
 `GET, POST /accounts/{a}/health-checks` and `GET, PATCH, DELETE /accounts/{a}/health-checks/{id}`
-(scopes `read` and `write`). The miggi API has `/v1/health-checks` with `zones:read` and
-`zones:write`, snake_case fields (`expect_status`, `expect_body`) and a zone-limited token
-can read but not change checks.
-
-With the `miggi` CLI:
-
-```bash
-miggi checks create web-1 --kind https --target https://203.0.113.10/health --expect-status 200 --interval 30
-miggi checks list
-miggi checks show <id>                       # state and each node's view
-miggi records add example.com www A 203.0.113.10 --ttl 60 --weight 100 --check <id>
-miggi records update example.com <record id> --check ""   # remove the check
-```
+(scopes `read` and `write`).

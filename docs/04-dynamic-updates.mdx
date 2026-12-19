@@ -19,8 +19,6 @@ these updates and applies them like a change made through the API.
 
 ## Server setup
 
-On miggi this is already done. On your own servers:
-
 **Control plane:** turn on the update listener (UDP and TCP):
 
 ```bash
@@ -43,7 +41,7 @@ A node without `update_forward` answers updates with `NOTIMP`.
 
 ## Create a TSIG key
 
-In the dashboard under **TSIG keys**, or with the API (scope `write`):
+Use the API (scope `write`):
 
 ```bash
 curl -s -X POST $API/accounts/$ACCOUNT/tsig-keys -H "Authorization: Bearer $TOKEN" \
@@ -95,7 +93,7 @@ dig +short TXT _acme-challenge.example.com @ns1.example.net
 ```
 
 Remove it again with `update delete _acme-challenge.example.com. TXT`. The record also shows
-up in the API and the dashboard, like any other.
+up in the API, like any other.
 
 ## Let's Encrypt
 

@@ -25,9 +25,6 @@ is left out when there are none:
 }
 ```
 
-In the dashboard they are in the zone's **Settings**, in the box **miggiDNS nameservers**,
-with a copy button for each.
-
 ## The apex NS records
 
 A new zone gets one apex `NS` record per nameserver, with TTL `86400`. This also holds for
@@ -57,10 +54,8 @@ read-only. This keeps the zone naming the servers that answer for it. If you ser
 more than one DNS provider, turn on **Multi-provider DNS**: the assigned records are then ordinary
 records you can edit or delete.
 
-- In the dashboard it is a switch in the zone's **Settings**.
-- In the API it is `multi_provider` on the zone: `PATCH /v1/zones/{zone}` with `{ "multi_provider": true }`.
-  Records carry `locked: true` while they are read-only; clients use it and do not work it out themselves.
-- In the CLI: `miggi zones multi-provider example.com on` (or `off`); `miggi zones show` lists it.
+- Set `multiProvider` to `true` with `PATCH /accounts/{account}/zones/{zone}`.
+  Assigned records carry `locked: true` while they are read-only.
 - Turning it off locks the assigned records that are still present. Records you deleted are not added back.
 - Zones whose apex `NS` records already lacked an assigned name when this was introduced have it on.
 
@@ -70,7 +65,7 @@ The `NS` records in your zone are what the nameservers tell resolvers. What deci
 resolvers ask in the first place is the **delegation** at the parent, which you set at your
 registrar:
 
-1. Open the zone's **Settings** in the dashboard, or read `nameservers` from the zone.
+1. Read `nameservers` from the zone.
 2. At your registrar, replace the domain's nameservers with exactly these names. Some
    registrars also ask for glue (addresses) only when the names are inside your own domain.
 3. Check the delegation:
