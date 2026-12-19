@@ -28,7 +28,6 @@ use miggidns_api::{
 use miggidns_e2e::{
     ControlPlane, Instance, Node, Options, TestDb, api_error, dns,
     primary::{IxfrMode, NotifyListener, Primary, name},
-    require_direct,
 };
 use tokio::net::UdpSocket;
 
@@ -182,7 +181,6 @@ async fn start_node(client: &Client, account: &str) -> Node {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn private_addresses_need_the_test_flag() {
-    require_direct();
     let db = TestDb::new().await;
     // Without --allow-private-transfer-addresses.
     let cp = ControlPlane::start(&db).await;
@@ -234,7 +232,6 @@ async fn private_addresses_need_the_test_flag() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn secondary_zones_are_read_only() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = start_cp(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -463,7 +460,6 @@ fn unix_now() -> u64 {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn transfers_from_primaries() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = start_cp(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -631,7 +627,6 @@ async fn send_notify(server: SocketAddr, from: [u8; 4], serial: u32) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_and_expiry_on_nodes() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = start_cp(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -727,7 +722,6 @@ fn dig_axfr(server: SocketAddr, zone: &str, args: &[&str]) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn transfers_to_secondaries() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = start_cp(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -843,7 +837,6 @@ async fn transfers_to_secondaries() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_to_secondaries() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = start_cp(&db).await;
     let instance = Instance::set_up(&cp).await;

@@ -8,10 +8,9 @@ use miggidns_api::{
     Client,
     types::{NewRecord, NewSetupKey, NewZone, NodePatch, PromotePool, RecordType},
 };
-use miggidns_e2e::{ControlPlane, CpKind, Instance, Node, Session, TestDb, api_error, cp_kind};
+use miggidns_e2e::{ControlPlane, Instance, Node, Session, TestDb, api_error};
 
-/// Someone else's account `other` (a new user's behind the gateway, one the
-/// instance admin makes directly), with the zone example.com (www A 192.0.2.1).
+/// Another account with the zone example.com (www A 192.0.2.1).
 async fn account_with_zone(
     cp: &ControlPlane,
     instance: &Instance,
@@ -106,7 +105,7 @@ async fn instance_pools() {
         ),
         (created.id.as_str(), "edge-eu", 0, 0)
     );
-    let refused = instance_refused();
+    let refused = miggidns_e2e::INSTANCE_REFUSED;
     assert_eq!(api_error(bea.client.list_instance_pools().await).0, refused);
     assert_eq!(
         api_error(bea.client.create_instance_pool("x").await).0,
@@ -469,7 +468,7 @@ async fn promote_pool() {
                 .await
         )
         .0,
-        instance_refused()
+        miggidns_e2e::INSTANCE_REFUSED
     );
     let pools = admin
         .promote_pool(&PromotePool {
@@ -553,16 +552,6 @@ async fn promote_pool() {
         .unwrap();
     late.eventually("www.example.com.", "192.0.2.1", Duration::from_secs(10))
         .await;
-}
-
-/// What someone who is no instance admin gets on the instance's pools: 403;
-/// behind the gateway 404, they are no route there at all (they are for
-/// operators at the control plane).
-fn instance_refused() -> u16 {
-    match cp_kind() {
-        CpKind::Gateway => 404,
-        CpKind::Direct => 403,
-    }
 }
 
 /// A shared pool serves the most specific zone, so another account's parent

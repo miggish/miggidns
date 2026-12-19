@@ -13,7 +13,7 @@ use std::time::Duration;
 use miggidns_api::types::{
     HealthCheckKind, NewHealthCheck, NewSetupKey, NewZone, PromotePool, UsageDay,
 };
-use miggidns_e2e::{ControlPlane, Instance, Node, Session, TestDb, api_error, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, Node, Session, TestDb, api_error};
 use time::{Date, OffsetDateTime};
 
 /// Today, UTC.
@@ -114,7 +114,6 @@ fn register(token: &str, name: &str) -> Node {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn zones_and_nodes_are_counted() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -199,7 +198,6 @@ async fn zones_and_nodes_are_counted() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn promoting_a_pool_takes_its_nodes_off_the_account() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -234,7 +232,6 @@ async fn promoting_a_pool_takes_its_nodes_off_the_account() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_account_keeps_its_usage() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -277,7 +274,6 @@ async fn check_changes(db: &TestDb, account: &str) -> Vec<(String, i32)> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn health_checks_are_counted() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -346,7 +342,6 @@ async fn health_checks_are_counted() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn days_come_from_the_log() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -419,7 +414,6 @@ async fn days_come_from_the_log() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn old_rows_are_pruned_but_the_last_count() {
-    require_direct();
     let db = TestDb::new().await;
     let mut cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -484,7 +478,6 @@ async fn old_rows_are_pruned_but_the_last_count() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn instance_only_and_bad_ranges() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -542,7 +535,6 @@ async fn instance_only_and_bad_ranges() {
 /// and the nodes of the pools it owns, not those of the instance's pools.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_migration_seeds_every_account() {
-    require_direct();
     let db = TestDb::baseline().await;
     db.client()
         .await

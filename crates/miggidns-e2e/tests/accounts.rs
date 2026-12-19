@@ -2,11 +2,10 @@
 //! account under its own id, with its own pool, as often as it likes.
 
 use miggidns_api::types::{NewApiToken, NewZone, TokenScope};
-use miggidns_e2e::{ControlPlane, Instance, TestDb, api_error, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, TestDb, api_error};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn put_makes_an_account_once() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -87,7 +86,6 @@ async fn put_makes_an_account_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn put_checks_id_and_name() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -124,7 +122,6 @@ async fn put_checks_id_and_name() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn parallel_puts_make_one_pool() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -159,7 +156,6 @@ async fn parallel_puts_make_one_pool() {
 /// (413), and an empty PATCH that changes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn bad_input_is_refused() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;

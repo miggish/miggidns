@@ -3,7 +3,7 @@
 use std::{fmt, io, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use http::{HeaderMap, HeaderValue, Method, Request, StatusCode, Uri, header};
+use http::{HeaderValue, Method, Request, StatusCode, Uri, header};
 use http_body_util::{BodyExt, Full};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::{
@@ -19,15 +19,13 @@ use crate::{
     error::Error,
     types::{
         Account, AccountStanding, AccountStandingEntry, ApiToken, AuditPage, AuditQuery,
-        CreatedApiToken, CreatedInvite, CreatedPool, CreatedSetupKey, CreatedTsigKey, ErrorBody,
-        HealthCheck, HealthCheckPatch, ImportResult, InstanceInfo, InstancePool, InstanceSettings,
-        InstanceSettingsPatch, InstanceSetup, InstanceStats, Invite, InviteCheck, Login,
-        NewAccount, NewApiToken, NewHealthCheck, NewInstanceToken, NewInvite, NewRecord,
-        NewSecondaryZone, NewSetupKey, NewTsigKey, NewZone, Node, NodePatch, PasswordChange, Pool,
-        PoolPatch, PromotePool, PutAccount, Record, RecordPatch, Register, Registered,
+        CreatedApiToken, CreatedPool, CreatedSetupKey, CreatedTsigKey, ErrorBody, HealthCheck,
+        HealthCheckPatch, ImportResult, InstancePool, InstanceStats, NewAccount, NewApiToken,
+        NewHealthCheck, NewInstanceToken, NewRecord, NewSecondaryZone, NewSetupKey, NewTsigKey,
+        NewZone, Node, NodePatch, Pool, PoolPatch, PromotePool, PutAccount, Record, RecordPatch,
         SecondarySettings, SetupKey, Stats, StatsRange, TransferSettings, TsigKey, UpdateZone,
-        UsageDays, User, Zone, ZoneDnssec, ZoneImport, ZoneMove, ZoneMoveCheck, ZonePool,
-        ZoneSecondary, ZoneTransfers,
+        UsageDays, Zone, ZoneDnssec, ZoneImport, ZoneMove, ZoneMoveCheck, ZonePool, ZoneSecondary,
+        ZoneTransfers,
     },
 };
 
@@ -35,8 +33,8 @@ use crate::{
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a whole request may take unless set otherwise.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
-/// The cookie the control plane puts the session token in.
-const SESSION_COOKIE: &str = "authorization";
+#[cfg(feature = "gateway")]
+mod gateway;
 
 /// The characters percent-encoded in a path segment: controls, space,
 /// everything URLs reserve, and `%` itself.
@@ -67,14 +65,14 @@ type Connector = HttpsConnector<HttpConnector>;
 /// A client of the control plane's HTTP API.
 ///
 /// Cheap to clone: clones share one connection pool. Use
-/// [`Client::with_token`] to call with another session over the same pool.
+/// [`Client::with_token`] to call with another token over the same pool.
 ///
 /// ```no_run
 /// # async fn run() -> Result<(), miggidns_api::Error> {
 /// use miggidns_api::{Client, types::NewZone};
 ///
 /// let anonymous = Client::builder("https://dns.example.net/api").build()?;
-/// let token = anonymous.login("me@example.com", "secret").await?;
+/// let token = std::env::var("DNS_TOKEN").expect("set DNS_TOKEN");
 /// let client = anonymous.with_token(token);
 /// for account in client.list_accounts().await? {
 ///     let zone = client
@@ -93,7 +91,7 @@ type Connector = HttpsConnector<HttpConnector>;
 #[derive(Clone)]
 pub struct Client {
     inner: Arc<Inner>,
-    /// The session token sent as `Authorization: Bearer`.
+    /// The API token sent as `Authorization: Bearer`.
     token: Option<Arc<str>>,
     /// Who the calls are for, sent as `X-Miggidns-Actor`.
     actor: Option<Arc<str>>,
@@ -152,7 +150,7 @@ impl fmt::Debug for ClientBuilder {
 }
 
 impl ClientBuilder {
-    /// Sends `token` (a session token from [`Client::login`]) with every
+    /// Sends `token` (an API token) with every
     /// request.
     pub fn token(mut self, token: impl Into<String>) -> Self {
         self.token = Some(token.into());
@@ -290,7 +288,7 @@ fn roots(extra_ca: &[Vec<u8>]) -> Result<RootCertStore, Error> {
     Ok(store)
 }
 
-/// The `Authorization` header for a session token.
+/// The `Authorization` header for a API token.
 fn bearer(token: &str) -> Result<HeaderValue, Error> {
     let mut value = HeaderValue::try_from(format!("Bearer {token}"))
         .map_err(|_| Error::Config("the token has characters a header cannot hold".into()))?;
@@ -312,7 +310,8 @@ fn actor_value(actor: &str) -> Result<HeaderValue, Error> {
 /// An answer with its body read.
 struct Answer {
     status: StatusCode,
-    headers: HeaderMap,
+    #[cfg(feature = "gateway")]
+    headers: http::HeaderMap,
     body: Bytes,
 }
 
@@ -366,156 +365,12 @@ impl Client {
         )
     }
 
-    /// The session token this client sends, if any.
+    /// The API token this client sends, if any.
     pub fn token(&self) -> Option<&str> {
         self.token.as_deref()
     }
 
-    /// Logs in (`POST /auth/login`) and returns the new session token, to
-    /// use with [`Client::with_token`]. A session ends after 7 days without
-    /// use, or 30 days after login.
-    ///
-    /// Wrong credentials are an [`Error::Api`] with status 401, too many
-    /// failed attempts one with 429, an unconfirmed email one with 403.
-    pub async fn login(&self, email: &str, password: &str) -> Result<String, Error> {
-        let body = Login {
-            email: email.to_owned(),
-            password: password.to_owned(),
-        };
-        let answer = self
-            .send(Method::POST, &["auth", "login"], Some(json_body(&body)?))
-            .await?;
-        session_cookie(&answer.headers)
-            .ok_or_else(|| Error::Decode("the login answer has no session cookie".into()))
-    }
-
-    /// Ends this client's session (`POST /auth/logout`). Without a token, or
-    /// with one that is no longer valid, it does nothing and succeeds.
-    pub async fn logout(&self) -> Result<(), Error> {
-        self.send(Method::POST, &["auth", "logout"], None)
-            .await
-            .map(drop)
-    }
-
-    /// Whether the instance still needs setting up and whether anyone may
-    /// sign up (`GET /instance`, no login needed).
-    pub async fn instance_info(&self) -> Result<InstanceInfo, Error> {
-        self.get(&["instance"]).await
-    }
-
-    /// Sets a new instance up (`POST /instance/setup`, no login needed): the
-    /// first user, instance admin and verified, without an account. 400 once
-    /// the instance is set up.
-    pub async fn setup_instance(&self, setup: &InstanceSetup) -> Result<(), Error> {
-        self.call_empty(Method::POST, &["instance", "setup"], setup)
-            .await
-    }
-
-    /// The instance's settings (`GET /instance/settings`); 403 for anyone
-    /// but an instance admin.
-    pub async fn instance_settings(&self) -> Result<InstanceSettings, Error> {
-        self.get(&["instance", "settings"]).await
-    }
-
-    /// Changes the settings `patch` sets (`PATCH /instance/settings`) and
-    /// returns them all.
-    pub async fn update_instance_settings(
-        &self,
-        patch: &InstanceSettingsPatch,
-    ) -> Result<InstanceSettings, Error> {
-        self.call(Method::PATCH, &["instance", "settings"], patch)
-            .await
-    }
-
-    /// The instance's invites, open and used, newest first (`GET
-    /// /instance/invites`, instance admins).
-    pub async fn list_invites(&self) -> Result<Vec<Invite>, Error> {
-        self.list(&["instance", "invites"]).await
-    }
-
-    /// Makes an invite (`POST /instance/invites`, instance admins), mailed to
-    /// `invite.email` if set. The answer's link is shown only now. 400 for an
-    /// address that has a user already.
-    pub async fn create_invite(&self, invite: &NewInvite) -> Result<CreatedInvite, Error> {
-        self.call(Method::POST, &["instance", "invites"], invite)
-            .await
-    }
-
-    /// Deletes an invite (`DELETE /instance/invites/{id}`); 404 for an
-    /// unknown one.
-    pub async fn delete_invite(&self, id: &str) -> Result<(), Error> {
-        self.delete(&["instance", "invites", id]).await
-    }
-
-    /// Whether an invite's token still works and which address it is for
-    /// (`POST /auth/invite`, no login needed); 400 for one that is unknown,
-    /// used or expired.
-    pub async fn check_invite(&self, token: &str) -> Result<InviteCheck, Error> {
-        #[derive(Serialize)]
-        struct Body<'a> {
-            token: &'a str,
-        }
-        self.call(Method::POST, &["auth", "invite"], &Body { token })
-            .await
-    }
-
-    /// Signs up (`POST /auth/register`, no login needed). While sign-up is
-    /// closed it needs an invite (403 without one, 400 for a bad one); 400
-    /// for an address that has a user already.
-    pub async fn register(&self, register: &Register) -> Result<Registered, Error> {
-        self.call(Method::POST, &["auth", "register"], register)
-            .await
-    }
-
-    /// Creates an account owned by the logged-in user (`POST /accounts`;
-    /// sessions only, the gateway's). It answers with no body: the new account
-    /// shows up in [`Client::list_accounts`].
-    pub async fn create_account(&self, name: &str) -> Result<(), Error> {
-        let body = NewAccount {
-            name: name.to_owned(),
-        };
-        self.call_empty(Method::POST, &["accounts"], &body).await
-    }
-
-    /// Sets a new password (`POST /user/password`; sessions only). Every
-    /// other session of the user ends. 400 for a wrong current password or
-    /// a new one that is too weak, 429 after too many wrong ones.
-    pub async fn change_password(&self, current: &str, new: &str) -> Result<(), Error> {
-        let body = PasswordChange {
-            current_password: current.to_owned(),
-            new_password: new.to_owned(),
-        };
-        self.call_empty(Method::POST, &["user", "password"], &body)
-            .await
-    }
-
-    /// Confirms an email address with the token of the link the gateway
-    /// mailed (`POST /auth/verify`, no login needed); 400 for a token
-    /// that is unknown, used or expired.
-    pub async fn verify_email(&self, token: &str) -> Result<(), Error> {
-        #[derive(Serialize)]
-        struct Body<'a> {
-            token: &'a str,
-        }
-        self.call_empty(Method::POST, &["auth", "verify"], &Body { token })
-            .await
-    }
-
-    /// Mails a new confirmation link to `email` if it is a user's that is
-    /// not confirmed yet (`POST /auth/verify/resend`, no login needed). The
-    /// answer is the same for any address; 429 when asked too often.
-    pub async fn resend_verification(&self, email: &str) -> Result<(), Error> {
-        #[derive(Serialize)]
-        struct Body<'a> {
-            email: &'a str,
-        }
-        self.call_empty(Method::POST, &["auth", "verify", "resend"], &Body { email })
-            .await
-    }
-
-    /// Creates an account and answers it (`POST /accounts`; instance admins
-    /// only). The gateway answers no account: use [`Client::create_account`]
-    /// there.
+    /// Creates an account (`POST /accounts`, instance admins only).
     pub async fn create_account_for(&self, name: &str) -> Result<Account, Error> {
         let body = NewAccount {
             name: name.to_owned(),
@@ -633,19 +488,13 @@ impl Client {
         self.delete(&["instance", "tokens", id]).await
     }
 
-    /// The logged-in user (`GET /user`).
-    pub async fn me(&self) -> Result<User, Error> {
-        self.get(&["user"]).await
-    }
-
-    /// The accounts the user owns or is a member of (`GET /accounts`), each
-    /// with its owner.
+    /// Accounts accessible to this token (`GET /accounts`).
     pub async fn list_accounts(&self) -> Result<Vec<Account>, Error> {
         self.list(&["accounts"]).await
     }
 
-    /// One account with its owner (`GET /accounts/{account}`). 404 for an
-    /// unknown account, 403 for one the user is not a member of.
+    /// One account (`GET /accounts/{account}`). 404 for an
+    /// unknown account, 403 for one outside the token’s scope.
     pub async fn get_account(&self, account: &str) -> Result<Account, Error> {
         self.get(&["accounts", account]).await
     }
@@ -1422,6 +1271,7 @@ impl Client {
             let body = body.collect().await.map_err(transport)?.to_bytes();
             Ok::<_, Error>(Answer {
                 status: parts.status,
+                #[cfg(feature = "gateway")]
                 headers: parts.headers,
                 body,
             })
@@ -1549,17 +1399,6 @@ fn transport<E: std::error::Error + 'static>(error: E) -> Error {
         source = cause.source();
     }
     Error::Transport(message)
-}
-
-/// The session token in the answer's `Set-Cookie: authorization=…`.
-fn session_cookie(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .filter_map(|cookie| cookie.split(';').next()?.split_once('='))
-        .find(|(name, value)| name.trim() == SESSION_COOKIE && !value.trim().is_empty())
-        .map(|(_, value)| value.trim().trim_matches('"').to_owned())
 }
 
 #[cfg(test)]

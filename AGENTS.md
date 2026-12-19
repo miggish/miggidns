@@ -41,7 +41,6 @@ tokens. Don't add login, sessions or user tables here.
   `protoc`. Install what is missing instead of skipping or replacing tests.
 - `just e2e-pg`, then `just e2e`: the end-to-end tests. `just e2e --test <name>`
   runs one file while you work; run the whole suite before you finish.
-- Don't run `just e2e-gw`: it needs the private gateway.
 - `main` is clean. Don't write off a clippy warning or a failing test as
   "already there"; find out why it fails.
 - Build in debug. The release profile (fat LTO, `just node`) is slow and

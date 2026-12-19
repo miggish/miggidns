@@ -3,7 +3,7 @@
 //! nodes and the others keep their names.
 
 use miggidns_api::types::{AccountStanding, NewSetupKey, NewZone};
-use miggidns_e2e::{ControlPlane, Instance, Node, TestDb, api_error, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, Node, TestDb, api_error};
 
 /// The `zone_pools` states of `account`'s zones: "zone state".
 async fn states(db: &TestDb, account: &str) -> Vec<String> {
@@ -24,7 +24,6 @@ async fn states(db: &TestDb, account: &str) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_standing_limits_new_zones_and_serves_only_the_picked_ones() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -126,7 +125,6 @@ async fn a_standing_limits_new_zones_and_serves_only_the_picked_ones() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_standing_limits_new_own_nodes() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;

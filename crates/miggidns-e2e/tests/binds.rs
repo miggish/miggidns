@@ -1,8 +1,7 @@
 //! Explicit binds only: the control plane and the node bind the addresses
 //! they are given (e.g. an internal address for the control plane, the
 //! public anycast addresses for a node), warn when they bind every address, and
-//! refuse overlapping or foreign addresses. The control plane's own ports only
-//! (`MIGGIDNS_CP_KIND=direct`).
+//! refuse overlapping or foreign addresses. The control plane's own ports only.
 
 use std::{
     path::Path,
@@ -10,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use miggidns_e2e::{ControlPlane, CpKind, Options, TestDb, free_port};
+use miggidns_e2e::{ControlPlane, Options, TestDb, free_port};
 use tokio::net::TcpStream;
 
 fn bin(key: &str) -> String {
@@ -69,7 +68,6 @@ fn port_of(url: &str) -> u16 {
 /// loopback address or ::1.
 #[tokio::test]
 async fn explicit_addresses_are_the_only_ones_bound() {
-    miggidns_e2e::require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start_with(
         &db,
@@ -81,7 +79,6 @@ async fn explicit_addresses_are_the_only_ones_bound() {
         },
     )
     .await;
-    assert_eq!(cp.kind(), CpKind::Direct);
     let (http, grpc) = (port_of(&cp.root_url()), port_of(&cp.grpc_url()));
     assert_eq!(cp.get("/healthz").await.unwrap().0, 200);
     assert!(TcpStream::connect(("127.0.0.1", grpc)).await.is_ok());
@@ -100,7 +97,6 @@ async fn explicit_addresses_are_the_only_ones_bound() {
 /// Without addresses the control plane binds every address and says so.
 #[tokio::test]
 async fn no_addresses_warns() {
-    miggidns_e2e::require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let log = cp.log();
@@ -111,7 +107,6 @@ async fn no_addresses_warns() {
 /// Several addresses of a list are all served.
 #[tokio::test]
 async fn every_listed_address_is_served() {
-    miggidns_e2e::require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start_with(
         &db,
@@ -130,7 +125,6 @@ async fn every_listed_address_is_served() {
 
 #[tokio::test]
 async fn overlapping_addresses_stop_the_start() {
-    miggidns_e2e::require_direct();
     let pki = tempfile::tempdir().unwrap();
     // Refused before the database is touched.
     let dsn = "postgres://nobody@127.0.0.1:1/none";
@@ -154,7 +148,6 @@ async fn overlapping_addresses_stop_the_start() {
 
 #[tokio::test]
 async fn address_not_on_the_host_is_named() {
-    miggidns_e2e::require_direct();
     let db = TestDb::new().await;
     let pki = tempfile::tempdir().unwrap();
     // 192.0.2.0/24 is a documentation range: no host has it.

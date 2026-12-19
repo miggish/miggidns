@@ -4,12 +4,11 @@
 //! huge messages without a client certificate. None of these connections
 //! may stay open for good: some thousand of them would use up the process's
 //! file descriptors (API, gRPC and update listener alike). The control plane's
-//! own ports only (`MIGGIDNS_CP_KIND=direct`); the gRPC tests need `openssl
-//! s_client` as a TLS client.
+//! own ports only. The gRPC tests use `openssl s_client` as a TLS client.
 
 use std::time::{Duration, Instant};
 
-use miggidns_e2e::{ControlPlane, CpKind, Options, TestDb};
+use miggidns_e2e::{ControlPlane, Options, TestDb};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -31,16 +30,14 @@ async fn start(db: &TestDb, extra: &[&str]) -> ControlPlane {
         .map(String::from)
         .collect();
     extra_args.extend(extra.iter().map(|a| a.to_string()));
-    let cp = ControlPlane::start_with(
+    ControlPlane::start_with(
         db,
         Options {
             extra_args,
             ..Default::default()
         },
     )
-    .await;
-    assert_eq!(cp.kind(), CpKind::Direct, "the control plane's own port");
-    cp
+    .await
 }
 
 /// The port of the control plane's HTTP API.

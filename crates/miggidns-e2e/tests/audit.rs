@@ -17,7 +17,7 @@ use miggidns_api::{
         RrData,
     },
 };
-use miggidns_e2e::{ControlPlane, Instance, Options, TestDb, api_error, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, Options, TestDb, api_error};
 use time::{Duration, OffsetDateTime};
 
 /// The actor the tests' changes are made for.
@@ -81,7 +81,6 @@ fn actions(entries: &[AuditEntry]) -> Vec<&str> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn changes_through_the_api_are_audited() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -498,7 +497,6 @@ async fn changes_through_the_api_are_audited() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn dns_updates_are_audited_with_their_key() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -606,7 +604,6 @@ async fn dns_updates_are_audited_with_their_key() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_log_goes_with_its_account() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -658,7 +655,6 @@ async fn the_log_goes_with_its_account() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn old_entries_are_pruned_in_batches() {
-    require_direct();
     let db = TestDb::new().await;
     // An hour's retention, 2 entries per statement: 5 old ones take three.
     let options = Options {

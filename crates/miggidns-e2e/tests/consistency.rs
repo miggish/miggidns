@@ -13,7 +13,7 @@ use miggidns_api::{
         TokenScope,
     },
 };
-use miggidns_e2e::{ControlPlane, Instance, Node, TestDb, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, Node, TestDb};
 use tokio::task::JoinSet;
 
 /// The status of an answer: 200 for any success, else the error's status.
@@ -39,7 +39,6 @@ fn no_server_errors(results: &[(String, u16)]) {
 /// it.
 #[tokio::test(flavor = "multi_thread")]
 async fn account_delete_racing_creates() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -142,7 +141,6 @@ async fn account_delete_racing_creates() {
 /// account, none on the now shared pool.
 #[tokio::test(flavor = "multi_thread")]
 async fn promote_racing_setup_keys() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -205,7 +203,6 @@ async fn promote_racing_setup_keys() {
 /// race above could leave) does not register a node into that pool.
 #[tokio::test(flavor = "multi_thread")]
 async fn account_key_on_shared_pool_is_refused() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -251,7 +248,6 @@ async fn account_key_on_shared_pool_is_refused() {
 /// the account (made again if it was gone), never a 404.
 #[tokio::test(flavor = "multi_thread")]
 async fn put_account_racing_delete() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -291,7 +287,6 @@ async fn put_account_racing_delete() {
 /// health check stay quick, and none of the writes fails.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_accounts_burst_does_not_starve_others() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;

@@ -15,9 +15,7 @@ use miggidns_api::{
         RecordType, ZoneImport, ZoneKind,
     },
 };
-use miggidns_e2e::{
-    ControlPlane, Instance, Node, Options, TestDb, api_error, primary::Primary, require_direct,
-};
+use miggidns_e2e::{ControlPlane, Instance, Node, Options, TestDb, api_error, primary::Primary};
 
 const ZONE: &str = "example.com";
 const ACTOR: &str = "user:7 import";
@@ -27,7 +25,6 @@ const SHA256_HEX: &str = "8cc2d9e2c94c2e3c4b4b5a2e4d8f0a2b6c1d9e0f7a3b5c2d4e6f8a
 
 /// A control plane, an instance and the zone example.com.
 async fn fixture(args: &[&str]) -> (TestDb, ControlPlane, Instance) {
-    require_direct();
     let db = TestDb::new().await;
     let options = Options {
         extra_args: args.iter().map(|a| a.to_string()).collect(),

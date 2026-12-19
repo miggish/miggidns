@@ -32,9 +32,6 @@ can change the recorded answers of `just golden`; if it is meant, record them
 again with `MIGGIDNS_WRITE_GOLDEN=1 just golden` and include the diff of
 `crates/miggidns-node/golden/testdata/answers.txt` in the pull request.
 
-`just e2e-gw` needs the API gateway of the hosted service, which is not part
-of this repository. You do not need to run it.
-
 ## Code and docs
 
 - Add or change tests with the code they cover.

@@ -1,11 +1,7 @@
-//! The control plane under test, as a process (and, for the `gateway` kind,
-//! the API gateway in front of it).
-
 use std::{
     fs::File,
     net::SocketAddr,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -16,24 +12,17 @@ use tokio::{
     net::TcpStream,
 };
 
-use crate::{CpKind, TestDb, ports::free_port};
+use crate::{TestDb, ports::free_port};
 
 /// How long a start may take before the test fails.
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a stop waits for SIGTERM before SIGKILL.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
-/// Where the gateway's mails send people (it never serves this).
-const APP_URL: &str = "http://dash.e2e.test";
 
 /// A control plane binary (`$MIGGIDNS_CP_BIN`) running on its own database,
 /// directory (node CA, DNSSEC master key) and ports, all on 127.0.0.1. It
-/// can be stopped and started again on the same of each, and is killed when
-/// it goes out of scope. For the `gateway` kind the API gateway
-/// (`$MIGGIDNS_GATEWAY_BIN`) runs in front of it with a database of its own:
-/// the API (clients, [`get`](Self::get)) is the gateway's then; nodes, gRPC
-/// and RFC 2136 still reach the control plane.
+/// can be stopped and started again on the same of each, and is killed on drop.
 pub struct ControlPlane {
-    kind: CpKind,
     bin: PathBuf,
     dir: TempDir,
     db_url: String,
@@ -41,15 +30,6 @@ pub struct ControlPlane {
     grpc: u16,
     dns_update: u16,
     options: Options,
-    child: Option<Child>,
-    gateway: Option<Gateway>,
-}
-
-/// The API gateway in front of the control plane.
-struct Gateway {
-    bin: PathBuf,
-    db: TestDb,
-    port: u16,
     child: Option<Child>,
 }
 
@@ -76,18 +56,7 @@ impl ControlPlane {
             "MIGGIDNS_CP_BIN",
             "path of the control plane binary under test",
         );
-        let kind = crate::cp_kind();
-        let gateway = match kind {
-            CpKind::Gateway => Some(Gateway {
-                bin: crate::env("MIGGIDNS_GATEWAY_BIN", "path of the API gateway binary").into(),
-                db: TestDb::empty().await,
-                port: free_port(),
-                child: None,
-            }),
-            CpKind::Direct => None,
-        };
         let mut cp = ControlPlane {
-            kind,
             bin: bin.into(),
             dir: tempfile::Builder::new()
                 .prefix("miggidns-e2e-")
@@ -99,7 +68,6 @@ impl ControlPlane {
             dns_update: free_port(),
             options,
             child: None,
-            gateway,
         };
         cp.start_again().await;
         cp
@@ -139,9 +107,6 @@ impl ControlPlane {
             .unwrap_or_else(|e| panic!("start {}: {e}", self.bin.display()));
         self.child = Some(child);
         self.wait_ready().await;
-        if self.gateway.is_some() {
-            self.start_gateway().await;
-        }
     }
 
     async fn wait_ready(&mut self) {
@@ -171,86 +136,9 @@ impl ControlPlane {
         }
     }
 
-    /// Starts the gateway in front of the running control plane with an
-    /// instance token made as an operator makes one (its config and secrets
-    /// written to the directory, mode 0600 as it requires) and
-    /// waits until its users answer: `/api/instance` needs its database
-    /// migrated.
-    async fn start_gateway(&mut self) {
-        let dir = self.dir.path().to_owned();
-        let token = self.admin_token().await;
-        let cp_url = self.root_url_of(self.http);
-        let gateway = self.gateway.as_mut().expect("the gateway kind");
-        assert!(gateway.child.is_none(), "the gateway is running");
-        let token_file = write_private(&dir, "gw-cp-token", &token);
-        let db_file = write_private(&dir, "gw-database-url", &gateway.db.url());
-        let config = dir.join("gateway.toml");
-        std::fs::write(
-            &config,
-            format!(
-                "listen = \"127.0.0.1:{port}\"\n\n\
-                 [cp]\nurl = \"{cp_url}\"\ntoken_file = \"{token_file}\"\n\n\
-                 [database]\nurl_file = \"{db_file}\"\n\n\
-                 [identity]\napp_url = \"{APP_URL}\"\n",
-                port = gateway.port,
-                token_file = token_file.display(),
-                db_file = db_file.display(),
-            ),
-        )
-        .unwrap();
-        let log = File::options()
-            .create(true)
-            .append(true)
-            .open(dir.join("gateway.log"))
-            .unwrap();
-        let child = Command::new(&gateway.bin)
-            .env_clear()
-            .arg("-c")
-            .arg(&config)
-            .stdin(Stdio::null())
-            .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .spawn()
-            .unwrap_or_else(|e| panic!("start {}: {e}", gateway.bin.display()));
-        gateway.child = Some(child);
-        let port = gateway.port;
-        let deadline = Instant::now() + START_TIMEOUT;
-        loop {
-            let gateway = self.gateway.as_mut().unwrap();
-            if let Some(status) = gateway.child.as_mut().unwrap().try_wait().unwrap() {
-                gateway.child = None;
-                panic!(
-                    "the gateway exited ({status}) while starting:\n{}",
-                    self.log_tail()
-                );
-            }
-            if http_get(port, "/api/instance", None)
-                .await
-                .is_ok_and(|(s, _)| s == 200)
-            {
-                return;
-            }
-            if Instant::now() > deadline {
-                panic!(
-                    "the gateway did not answer within {START_TIMEOUT:?}:\n{}",
-                    self.log_tail()
-                );
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    }
-
-    /// Stops it (the gateway first): SIGTERM, SIGKILL after a while.
+    /// Stop the process and wait for it to exit.
     pub async fn stop(&mut self) {
-        if let Some(gateway) = &mut self.gateway {
-            stop_child(&mut gateway.child).await;
-        }
         stop_child(&mut self.child).await;
-    }
-
-    /// How the tests reach it.
-    pub fn kind(&self) -> CpKind {
-        self.kind
     }
 
     /// Stops and starts it on the same database, directory and ports.
@@ -259,29 +147,13 @@ impl ControlPlane {
         self.start_again().await;
     }
 
-    /// The port the API answers on: the gateway's in front, else the
-    /// control plane's.
-    fn api_port(&self) -> u16 {
-        self.gateway.as_ref().map_or(self.http, |g| g.port)
-    }
-
     fn root_url_of(&self, port: u16) -> String {
         format!("http://127.0.0.1:{port}")
     }
 
     /// Base URL of the HTTP API as production serves it (behind `/api`).
     pub fn api_url(&self) -> String {
-        format!("{}/api", self.root_url_of(self.api_port()))
-    }
-
-    /// A client of the control plane itself (under `/api`), without
-    /// credentials: the same as [`client`](Self::client) unless the gateway
-    /// is in front. For what is not the gateway's: the instance's pools,
-    /// with an instance token.
-    pub fn cp_client(&self) -> miggidns_api::Client {
-        miggidns_api::Client::builder(format!("{}/api", self.root_url_of(self.http)))
-            .build()
-            .expect("API client")
+        format!("{}/api", self.root_url_of(self.http))
     }
 
     /// A client of the API (under `/api`) without a session.
@@ -291,10 +163,10 @@ impl ControlPlane {
             .expect("API client")
     }
 
-    /// Base URL of the HTTP port itself (the gateway's in front); the API
+    /// Base URL of the HTTP port itself; the API
     /// also answers at its root.
     pub fn root_url(&self) -> String {
-        self.root_url_of(self.api_port())
+        self.root_url_of(self.http)
     }
 
     /// The mTLS gRPC endpoint nodes sync with (also in join tokens).
@@ -316,43 +188,32 @@ impl ControlPlane {
         self.dir.path().join("control-plane.log")
     }
 
-    /// Everything it wrote to stdout and stderr, every start included; with
-    /// the gateway in front, the gateway's after it (the mails are there).
+    /// Combined output from all starts of this control plane.
     pub fn log(&self) -> String {
-        let mut log = std::fs::read_to_string(self.log_path()).unwrap_or_default();
-        if self.gateway.is_some() {
-            let gateway = self.dir.path().join("gateway.log");
-            log.push_str(&std::fs::read_to_string(gateway).unwrap_or_default());
-        }
-        log
+        std::fs::read_to_string(self.log_path()).unwrap_or_default()
     }
 
-    /// The last lines of the control plane's log, then of the gateway's.
+    /// The last lines of the control plane's log.
     fn log_tail(&self) -> String {
         let tail = |path: PathBuf| {
             let log = std::fs::read_to_string(path).unwrap_or_default();
             let lines: Vec<&str> = log.lines().collect();
             lines[lines.len().saturating_sub(40)..].join("\n")
         };
-        let mut text = tail(self.log_path());
-        if self.gateway.is_some() {
-            text.push_str("\n--- gateway log:\n");
-            text.push_str(&tail(self.dir.path().join("gateway.log")));
-        }
-        text
+        tail(self.log_path())
     }
 
     /// Status and body of a plain GET on the API's HTTP port (`path` from
     /// its root, e.g. `/api/instance`), without any credentials.
     pub async fn get(&self, path: &str) -> std::io::Result<(u16, String)> {
-        http_get(self.api_port(), path, None).await
+        http_get(self.http, path, None).await
     }
 
     /// Status and raw body of a GET on the HTTP port with a session's
     /// bearer token: what the API sends, before a typed client drops what
     /// it does not know.
     pub async fn get_as(&self, path: &str, token: &str) -> std::io::Result<(u16, String)> {
-        http_get(self.api_port(), path, Some(token)).await
+        http_get(self.http, path, Some(token)).await
     }
 
     /// Status and raw body of a `method` request with a JSON `body` and a
@@ -365,7 +226,7 @@ impl ControlPlane {
         token: &str,
     ) -> std::io::Result<(u16, String)> {
         let auth = format!("Authorization: Bearer {token}\r\n");
-        http_request(self.api_port(), method, path, &auth, body).await
+        http_request(self.http, method, path, &auth, body).await
     }
 
     /// Status and raw body of a `method` request with a JSON `body` (none if
@@ -382,7 +243,7 @@ impl ControlPlane {
             .iter()
             .map(|(k, v)| format!("{k}: {v}\r\n"))
             .collect();
-        http_request(self.api_port(), method, path, &extra, body).await
+        http_request(self.http, method, path, &extra, body).await
     }
 
     /// Status, head (status line and headers) and body of a `method` request
@@ -402,7 +263,7 @@ impl ControlPlane {
         if !body.is_empty() {
             extra.push_str(&format!("Content-Length: {}\r\n", body.len()));
         }
-        let port = self.api_port();
+        let port = self.http;
         let mut s = TcpStream::connect(("127.0.0.1", port)).await?;
         s.write_all(
             format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n{extra}\r\n{body}")
@@ -433,7 +294,7 @@ impl ControlPlane {
             .iter()
             .map(|(k, v)| format!("{k}: {v}\r\n"))
             .collect();
-        http_request(self.api_port(), "GET", path, &extra, "").await
+        http_request(self.http, "GET", path, &extra, "").await
     }
 
     /// A new instance admin token, made as an operator makes the first one:
@@ -464,11 +325,6 @@ impl ControlPlane {
 
 impl Drop for ControlPlane {
     fn drop(&mut self) {
-        let gateway = self.gateway.as_mut().and_then(|g| g.child.take());
-        if let Some(mut child) = gateway {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -484,7 +340,11 @@ impl Drop for ControlPlane {
 }
 
 /// A GET over HTTP/1.0 (no chunked answers), with a bearer token or none.
-async fn http_get(port: u16, path: &str, token: Option<&str>) -> std::io::Result<(u16, String)> {
+pub async fn http_get(
+    port: u16,
+    path: &str,
+    token: Option<&str>,
+) -> std::io::Result<(u16, String)> {
     let auth = token.map_or(String::new(), |t| format!("Authorization: Bearer {t}\r\n"));
     http_request(port, "GET", path, &auth, "").await
 }
@@ -528,7 +388,7 @@ async fn http_request(
 }
 
 /// Stops `child`, if any: SIGTERM, SIGKILL after a while.
-async fn stop_child(child: &mut Option<Child>) {
+pub async fn stop_child(child: &mut Option<Child>) {
     let Some(mut child) = child.take() else {
         return;
     };
@@ -543,13 +403,4 @@ async fn stop_child(child: &mut Option<Child>) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-}
-
-/// Writes `text` to `dir/name` with mode 0600 (the gateway refuses secrets
-/// others may read): its path.
-fn write_private(dir: &Path, name: &str, text: &str) -> PathBuf {
-    let path = dir.join(name);
-    std::fs::write(&path, text).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    path
 }

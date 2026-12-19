@@ -3,7 +3,7 @@
 //! account's data out of reach.
 
 use miggidns_api::types::{NewRecord, NewZone, Record, RecordPatch, RecordType, Zone};
-use miggidns_e2e::{ControlPlane, Instance, TestDb, api_error, cp_kind};
+use miggidns_e2e::{ControlPlane, Instance, TestDb, api_error};
 use time::OffsetDateTime;
 
 /// `(status, message)` as [`api_error`] returns it.
@@ -74,16 +74,9 @@ async fn zones_and_records() {
     assert_eq!(accounts.len(), 1, "{accounts:?}");
     assert_eq!(accounts[0].id, *account);
     assert_eq!(accounts[0].name, "main");
-    if cp_kind().has_users() {
-        assert_eq!(accounts[0].owner.as_ref(), Some(instance.admin.user()));
-    } else {
-        assert_eq!(accounts[0].owner, None, "the control plane has no users");
-    }
-    // The same alone. logSeq is the control plane's: the gateway's accounts
-    // have none (the head is on the account's pools).
     let one = client.get_account(account).await.unwrap();
     assert_eq!(one, accounts[0]);
-    assert_eq!(one.log_seq.is_some(), !cp_kind().has_users());
+    instance.assert_account(&one);
     assert!(miggidns_e2e::log_head(client, account).await > 0);
     let forbidden = err(403, "Forbidden");
     assert_eq!(

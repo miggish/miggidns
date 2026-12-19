@@ -11,6 +11,8 @@ homepage.workspace = true
 
 [features]
 default = []
+# Compatibility with an external gateway that provides user accounts.
+gateway = []
 # The typed HTTP client (hyper, rustls with ring, tokio).
 client = [
     "dep:bytes",

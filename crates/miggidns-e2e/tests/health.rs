@@ -22,7 +22,7 @@ use miggidns_api::{
         NewHealthCheck, NewRecord, NewSetupKey, NewZone, RecordPatch, RecordType,
     },
 };
-use miggidns_e2e::{ControlPlane, Instance, Node, Options, TestDb, api_error, dns, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, Node, Options, TestDb, api_error, dns};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -241,7 +241,6 @@ async fn state_is(client: &Client, account: &str, id: &str, healthy: bool) -> He
 /// log and exports. No node runs them.
 #[tokio::test(flavor = "multi_thread")]
 async fn checks_api() {
-    require_direct();
     let db = TestDb::new().await;
     // The API's own minimum interval, and public targets only.
     let cp = ControlPlane::start_with(
@@ -489,7 +488,6 @@ async fn checks_api() {
 /// while the control plane is down keeps answering as decided.
 #[tokio::test(flavor = "multi_thread")]
 async fn failover_across_nodes() {
-    require_direct();
     let db = TestDb::new().await;
     let mut cp = start_cp(&db, &[]).await;
     let (instance, mut nodes) = with_nodes(&cp, 3).await;
@@ -645,7 +643,6 @@ async fn failover_across_nodes() {
 /// its records, about three in four the heavier one.
 #[tokio::test(flavor = "multi_thread")]
 async fn weighted_answers() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = start_cp(&db, &[]).await;
     let (instance, nodes) = with_nodes(&cp, 1).await;
@@ -736,7 +733,6 @@ async fn stopped(db: &TestDb) -> Vec<bool> {
 /// raised or dropped limit brings them back.
 #[tokio::test(flavor = "multi_thread")]
 async fn checks_beyond_the_limit_stop_and_come_back() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = start_cp(&db, &[]).await;
     let (instance, nodes) = with_nodes(&cp, 1).await;

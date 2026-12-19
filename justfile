@@ -5,8 +5,6 @@ node_bin := "target/" + rs_target + "/release/miggidns"
 e2e_pg := "postgres://postgres:e2e@127.0.0.1:55432/postgres"
 # The tests against the control plane itself (its API with API tokens).
 direct_tests := "--test start --test accounts --test tokens --test zones --test node --test pools --test dnssec --test dns_update --test stats --test account_deletion --test usage --test golden --test hardening --test consistency --test quotas --test sync_limits --test exposure --test binds --test audit --test import --test secondary --test health --test moves --test nameservers --test standalone --test standing --test https_wildcard"
-# The tests behind the gateway: the users' tests and the DNS suite.
-gw_tests := "--test api --test setup --test users --test zones --test node --test pools --test dnssec --test dns_update --test stats"
 
 # Format and lint everything, warnings are errors
 check:
@@ -56,25 +54,8 @@ e2e *args:
     @for tool in delv dig nsupdate openssl; do command -v $tool >/dev/null || { echo "e2e needs $tool (BIND's DNS tools)" >&2; exit 1; }; done
     cargo build -p miggidns-cp -p miggidns-node
     MIGGIDNS_CP_BIN={{justfile_directory()}}/target/debug/miggidns-cp \
-        MIGGIDNS_CP_KIND=direct \
         MIGGIDNS_NODE_BIN={{justfile_directory()}}/target/debug/miggidns \
         MIGGIDNS_E2E_PG={{e2e_pg}} cargo test -p miggidns-e2e {{ if args == "" { direct_tests } else { args } }}
-
-# The tests of users, sessions and accounts and the DNS suite against the
-# control plane behind the API gateway, which has the users. The gateway is
-# not part of this repository; MIGGIDNS_GATEWAY_BIN names its binary. Args
-# replace the default, e.g.
-# `just e2e-gw --test users`. MIGGIDNS_E2E_DB=empty works too.
-#
-# End-to-end tests behind the gateway
-e2e-gw *args:
-    @for tool in delv nsupdate openssl; do command -v $tool >/dev/null || { echo "e2e needs $tool (BIND's DNS tools)" >&2; exit 1; }; done
-    @test -x "${MIGGIDNS_GATEWAY_BIN:-}" || { echo "e2e-gw needs MIGGIDNS_GATEWAY_BIN: the API gateway binary" >&2; exit 1; }
-    cargo build -p miggidns-cp -p miggidns-node
-    MIGGIDNS_CP_BIN={{justfile_directory()}}/target/debug/miggidns-cp \
-        MIGGIDNS_CP_KIND=gateway \
-        MIGGIDNS_NODE_BIN={{justfile_directory()}}/target/debug/miggidns \
-        MIGGIDNS_E2E_PG={{e2e_pg}} cargo test -p miggidns-e2e {{ if args == "" { gw_tests } else { args } }}
 
 # The same, each test on a database without tables: the control plane makes
 # its schema itself (the default runs on production's schema).

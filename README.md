@@ -143,9 +143,9 @@ here.
 | `just e2e` | The end-to-end tests; need BIND's `dig`, `delv`, `nsupdate` and `openssl` |
 | `just node` | A static node binary (`x86_64-unknown-linux-musl`) |
 
-`just --list` shows every task. `just e2e-gw` runs the tests that need the
-closed API gateway in front of the control plane and does not run without
-it.
+The Rust SDK's `client` feature supports the control plane with API tokens.
+Clients using an external user gateway must also enable `gateway` for login,
+registration, invitations and session management.
 
 CI runs the same checks on every push. Pushing a tag `vX.Y.Z` that matches
 the version in `Cargo.toml` builds static `x86_64` and `aarch64` binaries of

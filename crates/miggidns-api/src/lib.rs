@@ -6,6 +6,10 @@
 //!
 //! The `client` feature adds `Client`, an async client with one method per
 //! route (hyper, rustls with ring, tokio).
+//!
+//! The optional `gateway` feature adds the external gateway's registration,
+//! session and invitation types. With `client` it also enables those methods.
+//! The control plane accepts API tokens and has no user routes.
 #![deny(missing_docs)]
 
 pub mod types;

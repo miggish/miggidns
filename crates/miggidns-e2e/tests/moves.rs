@@ -22,7 +22,7 @@ use miggidns_api::{
         ZoneMoveBlockerKind as Kind,
     },
 };
-use miggidns_e2e::{ControlPlane, Instance, Node, Options, TestDb, api_error, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, Node, Options, TestDb, api_error};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -114,7 +114,6 @@ async fn refused(admin: &Client, from: &str, zone: &str, to: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_zone_moves_with_its_records_and_keys() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -279,7 +278,6 @@ async fn a_zone_moves_with_its_records_and_keys() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_belongs_to_the_account_or_overlaps_refuses_a_move() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -532,7 +530,6 @@ async fn what_belongs_to_the_account_or_overlaps_refuses_a_move() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_zone_off_a_shared_pool_for_the_free_tier_is_served_there_again() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -689,7 +686,6 @@ async fn decided(client: &Client, account: &str, id: &str, healthy: bool) -> Hea
 
 #[tokio::test(flavor = "multi_thread")]
 async fn health_checks_follow_the_accounts_zones() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start_with(
         &db,

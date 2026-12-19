@@ -227,6 +227,11 @@ fn request_bodies() {
         .unwrap(),
         r#"{"name":"example.com"}"#
     );
+}
+
+#[cfg(feature = "gateway")]
+#[test]
+fn login_body() {
     let login = Login {
         email: "me@example.com".into(),
         password: "secret".into(),
@@ -269,6 +274,7 @@ fn stats_decode_as_the_control_plane_writes_them() {
     assert!(empty.totals.qtypes.is_empty() && empty.zones.is_none());
 }
 
+#[cfg(feature = "gateway")]
 #[test]
 fn invites() {
     // As the control plane writes them: createdBy only while preloaded,
@@ -305,6 +311,7 @@ fn invites() {
     }
 }
 
+#[cfg(feature = "gateway")]
 #[test]
 fn secrets_stay_out_of_debug() {
     let setup = InstanceSetup {
@@ -435,6 +442,11 @@ fn pools() {
         .unwrap(),
         r#"{"location":"Frankfurt"}"#
     );
+}
+
+#[cfg(feature = "gateway")]
+#[test]
+fn password_change_body() {
     let change = PasswordChange {
         current_password: "old-secret-123".into(),
         new_password: "new-secret-456".into(),

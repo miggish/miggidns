@@ -17,7 +17,7 @@ use miggidns_api::{
     },
 };
 use miggidns_e2e::{
-    ControlPlane, Instance, Node, Options, TestDb, api_error, dns, primary::Primary, require_direct,
+    ControlPlane, Instance, Node, Options, TestDb, api_error, dns, primary::Primary,
 };
 
 fn names(list: &[&str]) -> PoolPatch {
@@ -130,7 +130,6 @@ fn eventually_ns<'a>(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pools_have_name_servers() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -299,7 +298,6 @@ async fn pools_have_name_servers() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn new_zones_get_apex_ns_records() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -473,7 +471,6 @@ async fn new_zones_get_apex_ns_records() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn apex_ns_records_count_towards_the_quota() {
-    require_direct();
     let db = TestDb::new().await;
     let options = Options {
         extra_args: vec!["--max-records-per-zone".into(), "3".into()],
@@ -549,7 +546,6 @@ async fn apex_ns_records_count_towards_the_quota() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn secondary_zones_get_and_keep_apex_ns_records() {
-    require_direct();
     let db = TestDb::new().await;
     let extra_args = [
         "--allow-private-transfer-addresses",
@@ -634,7 +630,6 @@ async fn secondary_zones_get_and_keep_apex_ns_records() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn backfill_at_start_dry_run_and_off() {
-    require_direct();
     let db = TestDb::new().await;
     let start = |mode: &str| {
         let options = Options {
@@ -756,7 +751,6 @@ async fn backfill_at_start_dry_run_and_off() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn backfill_when_pool_names_are_set() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -925,7 +919,6 @@ async fn locked(client: &Client, account: &str, zone: &str) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn assigned_ns_records_are_locked() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -1147,7 +1140,6 @@ async fn assigned_ns_records_are_locked() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_migration_turns_multi_provider_on_for_edited_zones() {
-    require_direct();
     let db = TestDb::new().await;
     let mut cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -1208,7 +1200,6 @@ async fn the_migration_turns_multi_provider_on_for_edited_zones() {
 /// zone's stay, even in replace mode), so it cannot get around the lock.
 #[tokio::test(flavor = "multi_thread")]
 async fn imports_keep_assigned_ns_records_either_way() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;

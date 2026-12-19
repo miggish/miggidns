@@ -3,7 +3,7 @@
 //! are wrong, deleted or of another account.
 
 use miggidns_api::types::{NewApiToken, TokenScope};
-use miggidns_e2e::{ControlPlane, Instance, TestDb, api_error, require_direct};
+use miggidns_e2e::{ControlPlane, Instance, TestDb, api_error};
 
 fn new_token(name: &str, scope: TokenScope) -> NewApiToken {
     NewApiToken {
@@ -26,7 +26,6 @@ fn is<T: std::fmt::Debug>(r: Result<T, miggidns_api::Error>, want: (u16, &str)) 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn admin_token_from_the_command_line() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let admin = cp.client().with_token(cp.admin_token().await);
@@ -95,7 +94,6 @@ async fn account_token(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn account_tokens_and_their_scopes() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -173,7 +171,6 @@ async fn account_tokens_and_their_scopes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn wrong_tokens() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -209,7 +206,6 @@ async fn wrong_tokens() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn names_and_scopes_checked() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;
@@ -244,7 +240,6 @@ async fn names_and_scopes_checked() {
 /// unauthenticated, whatever it claims and wherever it comes from.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_old_gateway_headers_are_nothing() {
-    require_direct();
     let db = TestDb::new().await;
     let cp = ControlPlane::start(&db).await;
     let instance = Instance::set_up(&cp).await;

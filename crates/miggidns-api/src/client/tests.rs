@@ -181,6 +181,7 @@ async fn zone_moves_go_to_the_instance_routes() {
     assert!(post.ends_with("\r\n\r\n{\"to\":\"b2\"}"), "{post}");
 }
 
+#[cfg(feature = "gateway")]
 #[tokio::test]
 async fn login_takes_the_token_from_the_cookie() {
     let (url, server) = serve(vec![
@@ -239,7 +240,7 @@ async fn errors_carry_status_and_message() {
     );
     let err = client.get_zone("a", "z").await.unwrap_err();
     assert!(matches!(&err, Error::Api { status: 502, message, .. } if message == "Bad Gateway"));
-    let err = client.me().await.unwrap_err();
+    let err = client.get_account("a").await.unwrap_err();
     assert!(matches!(err, Error::Decode(_)), "{err:?}");
     assert_eq!(err.status(), None);
 }
@@ -257,7 +258,7 @@ async fn times_out() {
         .timeout(Duration::from_millis(200))
         .build()
         .unwrap();
-    assert!(matches!(client.me().await, Err(Error::Timeout)));
+    assert!(matches!(client.get_account("a").await, Err(Error::Timeout)));
 }
 
 #[tokio::test]
@@ -268,7 +269,7 @@ async fn connection_refused_is_transport() {
     let err = Client::builder(&url)
         .build()
         .unwrap()
-        .me()
+        .get_account("a")
         .await
         .unwrap_err();
     assert!(matches!(err, Error::Transport(_)), "{err:?}");
@@ -328,12 +329,19 @@ async fn path_segments_must_be_names() {
         assert!(matches!(err, Error::Config(_)), "{bad:?}: {err:?}");
     }
     // A bad token reaches the request, not the builder, through with_token.
-    let err = client.with_token("a\nb").me().await.unwrap_err();
+    let err = client
+        .with_token("a\nb")
+        .get_account("a")
+        .await
+        .unwrap_err();
     assert!(matches!(err, Error::Config(_)), "{err:?}");
 }
 
+#[cfg(feature = "gateway")]
 #[test]
 fn session_cookie_is_found() {
+    use super::gateway::session_cookie;
+    use http::HeaderMap;
     let mut headers = HeaderMap::new();
     assert_eq!(session_cookie(&headers), None);
     headers.append(
@@ -457,13 +465,13 @@ async fn serve_tls(
 
 #[tokio::test]
 async fn https_trusts_an_extra_ca_and_speaks_http2() {
-    const USER: &str = r#"{"id":"u1","email":"a@example.com","name":"A","instanceAdmin":false,
-        "emailVerifiedAt":null,"createdAt":"2026-11-19T10:00:00Z","updatedAt":null}"#;
-    let (url, ca_pem, versions) = serve_tls(USER).await;
+    const ACCOUNT: &str = r#"{"id":"a","name":"A",
+        "createdAt":"2026-11-19T10:00:00Z","updatedAt":null}"#;
+    let (url, ca_pem, versions) = serve_tls(ACCOUNT).await;
 
     // The system's roots do not know the CA.
     let untrusted = Client::builder(&url).token("t").build().unwrap();
-    match untrusted.me().await {
+    match untrusted.get_account("a").await {
         Err(Error::Transport(e)) => assert!(e.contains("certificate"), "{e}"),
         other => panic!("want a transport error, got {other:?}"),
     }
@@ -474,8 +482,8 @@ async fn https_trusts_an_extra_ca_and_speaks_http2() {
         .token("t")
         .build()
         .unwrap();
-    assert_eq!(trusted.me().await.unwrap().id, "u1");
-    assert_eq!(trusted.me().await.unwrap().email, "a@example.com");
+    assert_eq!(trusted.get_account("a").await.unwrap().id, "a");
+    assert_eq!(trusted.get_account("a").await.unwrap().name, "A");
     assert_eq!(
         *versions.lock().unwrap(),
         [http::Version::HTTP_2, http::Version::HTTP_2],
@@ -577,7 +585,11 @@ async fn bad_actors_are_refused_before_sending() {
         .unwrap_err();
     assert!(matches!(err, Error::Config(_)), "{err:?}");
     let client = Client::builder("http://127.0.0.1:1").build().unwrap();
-    let err = client.with_actor("x".repeat(257)).me().await.unwrap_err();
+    let err = client
+        .with_actor("x".repeat(257))
+        .get_account("a")
+        .await
+        .unwrap_err();
     assert!(matches!(err, Error::Config(_)), "{err:?}");
 }
 
