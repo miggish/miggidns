@@ -165,7 +165,7 @@ pub struct Engine {
     cookies: Cookies,
     keys: KeyStore,
     pub upstream: Option<Arc<Upstream>>,
-    pub alias_cache: AliasCache,
+    pub alias_cache: Arc<AliasCache>,
     forwards: AtomicUsize,
     /// Forwards in flight per source, so that one cannot take them all.
     forward_sources: PerSource,
@@ -303,7 +303,7 @@ impl Engine {
             cookies: Cookies::new(),
             keys,
             upstream: upstream.map(Arc::new),
-            alias_cache: AliasCache::new(10000),
+            alias_cache: Arc::new(AliasCache::new(10000)),
             forwards: AtomicUsize::new(0),
             forward_sources: PerSource::new(MAX_FORWARDS_PER_SOURCE),
             bad_keys: Mutex::new(HashMap::new()),
@@ -821,8 +821,23 @@ impl Engine {
         if self.upstream.is_none() {
             return Target::Failed("no upstream resolver for ALIAS targets".into());
         }
-        if let Some((a, t)) = self.alias_cache.get(name.as_bytes(), qtype) {
-            return Target::Addrs(a, t);
+        let rt = tokio::runtime::Handle::try_current().ok();
+        if let Some(c) = self.alias_cache.get(name.as_bytes(), qtype, rt.is_some()) {
+            if c.refresh
+                && let (Some(rt), Some(up)) = (rt, self.upstream.clone())
+            {
+                // Answered from the cache; its replacement is looked up off
+                // the query path.
+                let cache = self.alias_cache.clone();
+                rt.spawn(async move {
+                    if let Err(e) = cache.resolve(&up, &name, qtype).await
+                        && let Some(held_back) = cache.refresh_log.allow()
+                    {
+                        warn!(target = %name, rtype = qtype, err = %e, held_back, "ALIAS refresh failed, serving the cached answer");
+                    }
+                });
+            }
+            return Target::Addrs(c.addrs, c.ttl);
         }
         // A lookup that failed moments ago fails again without asking.
         match self.alias_cache.failure(name.as_bytes(), qtype) {
@@ -3021,6 +3036,44 @@ mod fuzz {
             Outcome::Reply
         );
         assert_eq!((out[3] & 0xF) as u16, rcode::SERVFAIL);
+    }
+
+    /// An expired ALIAS answer is served stale at once while its refresh
+    /// runs off the query path, and still when that refresh fails (nothing
+    /// listens on the fixture's resolver, port 9).
+    #[tokio::test]
+    async fn alias_stale_while_refreshing() {
+        let e = engine();
+        let peer: SocketAddr = "192.0.2.99:5353".parse().unwrap();
+        let mut s = Scratch::default();
+        let mut out = Vec::new();
+        let target = Name::from_text("out.example.net").unwrap();
+        let ip: IpAddr = "192.0.2.77".parse().unwrap();
+        e.alias_cache.store(target.as_bytes(), rtype::A, &[ip], 600);
+        e.alias_cache.expire_in(target.as_bytes(), rtype::A, -1.0);
+        let pkt = query("ext.s.s", rtype::A, None, &[]);
+        assert_eq!(
+            e.handle(&pkt, peer, Transport::Udp, None, &mut s, &mut out),
+            Outcome::Reply
+        );
+        assert_eq!((out[3] & 0xF) as u16, rcode::NOERROR);
+        assert!(out.ends_with(&[192, 0, 2, 77]), "the stale address");
+        assert!(e.alias_cache.refreshing(target.as_bytes(), rtype::A));
+        // Once the refresh has failed (refused, or at the latest after the
+        // resolver timeout of 2 s), the failure is remembered and the stale
+        // answer still served.
+        for _ in 0..100 {
+            if !e.alias_cache.refreshing(target.as_bytes(), rtype::A) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(e.alias_cache.failure(target.as_bytes(), rtype::A).is_some());
+        assert_eq!(
+            e.handle(&pkt, peer, Transport::Udp, None, &mut s, &mut out),
+            Outcome::Reply
+        );
+        assert!(out.ends_with(&[192, 0, 2, 77]), "still the stale address");
     }
 
     /// What counting costs per query: `cargo test --release count_cost --

@@ -105,8 +105,12 @@ and so on) answer as usual.
 
 The node looks the target up when a query comes in. A target in a zone the node serves comes
 from its own data. Any other target goes to a recursive resolver (`alias_resolver` in the node
-config, else `/etc/resolv.conf`), and the answer is cached for its TTL, at most an hour. If no
-resolver answers, the query gets `SERVFAIL`.
+config, else `/etc/resolv.conf`), and the answer is cached for its TTL, at most an hour. Only
+the first query for a target waits for the resolver; queries for it at the same time share that
+one lookup. Near the end of the TTL the node looks the target up again in the background and
+keeps answering from its cache meanwhile. If the resolver fails then, the node goes on serving
+the last answer it got, with a TTL of 30 seconds, for up to an hour past its TTL. A query for a
+target the node has no answer for, when no resolver answers, gets `SERVFAIL`.
 
 ## Rules
 

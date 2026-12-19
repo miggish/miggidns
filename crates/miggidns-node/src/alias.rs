@@ -1,16 +1,24 @@
 //! ALIAS targets outside the served zones: an upstream stub resolver and a
 //! cache in front of it.
+//!
+//! A query waits for the resolver only when the cache holds nothing for its
+//! target. An answer near the end of its TTL, or past it, is still answered
+//! from the cache while one lookup in the background replaces it; past its
+//! TTL it is served stale (RFC 8767) for at most STALE_FOR, so a resolver
+//! that fails does not fail the ALIAS with it. Queries that miss the cache
+//! at the same time share one lookup.
 
 use crate::wire::{self, Name, rcode, rtype};
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpStream, UdpSocket},
+    sync::OnceCell,
 };
 
 /// Upstream answers are kept at most this long.
@@ -18,6 +26,14 @@ const MAX_TTL: u32 = 3600;
 /// How long a name without addresses is cached when the answer has no SOA.
 const NEGATIVE_CACHE_TTL: u32 = 60;
 const TIMEOUT: Duration = Duration::from_secs(2);
+/// A query in the last 1/REFRESH_SHARE of an answer's TTL starts its
+/// refresh, so that names asked for steadily never expire.
+const REFRESH_SHARE: u32 = 10;
+/// How long past its TTL an answer may still be served while it cannot be
+/// replaced.
+pub const STALE_FOR: Duration = Duration::from_secs(3600);
+/// The TTL a stale answer is given (RFC 8767 section 4).
+pub const STALE_TTL: u32 = 30;
 
 /// The result of resolving an ALIAS target: addresses and how long they hold.
 pub type Resolved = Result<(Vec<IpAddr>, u32), String>;
@@ -27,7 +43,8 @@ type Key = (Box<[u8]>, u16);
 
 /// How long a failed lookup (timeout, SERVFAIL) is remembered: every query
 /// for the name in that time is answered SERVFAIL at once instead of asking
-/// the resolver again and logging again.
+/// the resolver again and logging again. A name with a stale answer is
+/// answered with that, and its next refresh waits as long.
 pub const FAILURE_TTL: Duration = Duration::from_secs(5);
 /// Failed lookups remembered at most; the oldest go first.
 const MAX_FAILURES: usize = 1024;
@@ -36,11 +53,31 @@ pub struct AliasCache {
     max: usize,
     entries: Mutex<HashMap<Key, Entry>>,
     failures: Mutex<HashMap<Key, (Box<str>, Instant)>>,
+    /// Lookups running, which queries for the same key wait for instead
+    /// of asking the resolver again.
+    inflight: Mutex<HashMap<Key, Arc<OnceCell<Resolved>>>>,
+    /// Failed background refreshes: one per FAILURE_TTL for each broken
+    /// target.
+    pub refresh_log: crate::stats::LogLimit,
 }
 
 struct Entry {
     addrs: Box<[IpAddr]>,
+    ttl: u32,
     expires: Instant,
+    /// A refresh was handed out and has not stored or failed yet.
+    refreshing: bool,
+}
+
+/// An answer from the cache.
+#[derive(Debug, PartialEq)]
+pub struct Cached {
+    pub addrs: Vec<IpAddr>,
+    /// The remaining lifetime, or STALE_TTL once expired.
+    pub ttl: u32,
+    /// The caller is to replace the answer (AliasCache::resolve); no other
+    /// caller is told so until that lookup stored or failed.
+    pub refresh: bool,
 }
 
 impl AliasCache {
@@ -49,21 +86,33 @@ impl AliasCache {
             max,
             entries: Mutex::new(HashMap::new()),
             failures: Mutex::new(HashMap::new()),
+            inflight: Mutex::new(HashMap::new()),
+            refresh_log: crate::stats::LogLimit::new(5),
         }
     }
 
     /// Why the last lookup of name (lower-case wire) and qtype failed, if
     /// it failed less than FAILURE_TTL ago.
     pub fn failure(&self, name: &[u8], qtype: u16) -> Option<String> {
-        let failures = self.failures.lock().unwrap();
+        let failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
         let (err, expires) = failures.get(&(Box::from(name), qtype))?;
         (Instant::now() < *expires).then(|| err.to_string())
     }
 
-    /// Remembers a failed lookup for FAILURE_TTL.
+    /// Remembers a failed lookup for FAILURE_TTL. A cached answer for the
+    /// name stays, to be served stale.
     pub fn store_failure(&self, name: &[u8], qtype: u16, err: &str) {
         let now = Instant::now();
-        let mut failures = self.failures.lock().unwrap();
+        let key: Key = (Box::from(name), qtype);
+        if let Some(e) = self
+            .entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(&key)
+        {
+            e.refreshing = false;
+        }
+        let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
         if failures.len() >= MAX_FAILURES {
             failures.retain(|_, (_, expires)| now < *expires);
         }
@@ -77,49 +126,135 @@ impl AliasCache {
                 failures.remove(&k);
             }
         }
-        failures.insert((Box::from(name), qtype), (err.into(), now + FAILURE_TTL));
+        failures.insert(key, (err.into(), now + FAILURE_TTL));
     }
 
-    /// A cached answer for name (lower-case wire) and qtype, with its
-    /// remaining lifetime rounded up.
-    pub fn get(&self, name: &[u8], qtype: u16) -> Option<(Vec<IpAddr>, u32)> {
+    /// A cached answer for name (lower-case wire) and qtype, fresh or at
+    /// most STALE_FOR past its TTL. can_refresh: the caller can run a
+    /// lookup in the background; without, refresh is never set and an
+    /// expired answer is only served while another caller's refresh runs
+    /// or fails.
+    pub fn get(&self, name: &[u8], qtype: u16, can_refresh: bool) -> Option<Cached> {
         let now = Instant::now();
-        let entries = self.entries.lock().unwrap();
-        let e = entries.get(&(Box::from(name), qtype))?;
-        if now >= e.expires {
+        let key: Key = (Box::from(name), qtype);
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let e = entries.get_mut(&key)?;
+        if now >= e.expires + STALE_FOR {
             return None;
         }
-        let left = e.expires - now;
-        let secs = left.as_secs() as u32 + (left.subsec_nanos() > 0) as u32;
-        Some((e.addrs.to_vec(), secs))
+        let left = e.expires.saturating_duration_since(now);
+        let stale = left.is_zero();
+        if stale && !e.refreshing && !can_refresh && self.failure(name, qtype).is_none() {
+            // Nothing is replacing it: the caller asks upstream itself.
+            return None;
+        }
+        let due = left * REFRESH_SHARE <= Duration::from_secs(e.ttl as u64);
+        let refresh = can_refresh && due && !e.refreshing && self.failure(name, qtype).is_none();
+        e.refreshing |= refresh;
+        let ttl = if stale {
+            STALE_TTL
+        } else {
+            let secs = left.as_secs() as u32 + (left.subsec_nanos() > 0) as u32;
+            secs.min(e.ttl)
+        };
+        Some(Cached {
+            addrs: e.addrs.to_vec(),
+            ttl,
+            refresh,
+        })
     }
 
     /// Caps ttl, stores the answer if it may be cached at all, and returns
-    /// the capped TTL.
+    /// the capped TTL. With ttl 0 an older answer is dropped, as it may no
+    /// longer be served.
     pub fn store(&self, name: &[u8], qtype: u16, addrs: &[IpAddr], ttl: u32) -> u32 {
         let ttl = ttl.min(MAX_TTL);
+        let key: Key = (Box::from(name), qtype);
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if ttl == 0 {
+            entries.remove(&key);
             return 0;
         }
         let now = Instant::now();
-        let mut entries = self.entries.lock().unwrap();
-        if entries.len() >= self.max {
-            entries.retain(|_, e| now < e.expires);
+        if entries.len() >= self.max && !entries.contains_key(&key) {
+            entries.retain(|_, e| now < e.expires + STALE_FOR);
         }
-        if entries.len() >= self.max {
-            // Still full of live entries: drop an arbitrary one.
-            if let Some(k) = entries.keys().next().cloned() {
+        if entries.len() >= self.max && !entries.contains_key(&key) {
+            // Still full: drop the one that expired first.
+            if let Some(k) = entries
+                .iter()
+                .min_by_key(|(_, e)| e.expires)
+                .map(|(k, _)| k.clone())
+            {
                 entries.remove(&k);
             }
         }
         entries.insert(
-            (Box::from(name), qtype),
+            key,
             Entry {
                 addrs: addrs.into(),
+                ttl,
                 expires: now + Duration::from_secs(ttl as u64),
+                refreshing: false,
             },
         );
         ttl
+    }
+
+    /// Moves the expiry of a cached answer to now + left seconds (negative:
+    /// past).
+    #[cfg(test)]
+    pub fn expire_in(&self, name: &[u8], qtype: u16, left: f64) {
+        let mut entries = self.entries.lock().unwrap();
+        let e = entries.get_mut(&(Box::from(name), qtype)).unwrap();
+        let now = Instant::now();
+        e.expires = if left >= 0.0 {
+            now + Duration::from_secs_f64(left)
+        } else {
+            now - Duration::from_secs_f64(-left)
+        };
+    }
+
+    /// Whether a refresh of name and qtype was handed out and has not
+    /// stored or failed yet.
+    #[cfg(test)]
+    pub fn refreshing(&self, name: &[u8], qtype: u16) -> bool {
+        self.entries.lock().unwrap()[&(Box::from(name), qtype)].refreshing
+    }
+
+    /// Asks up for name (lower-case) and qtype, stores the answer or the
+    /// failure, and returns it with the TTL capped as stored. Callers for
+    /// the same key at the same time share one lookup; when the one running
+    /// it is dropped, a waiting caller takes it over.
+    pub async fn resolve(&self, up: &Upstream, name: &Name, qtype: u16) -> Resolved {
+        let key: Key = (Box::from(name.as_bytes()), qtype);
+        let cell = self
+            .inflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(key.clone())
+            .or_default()
+            .clone();
+        let r = cell
+            .get_or_init(|| async {
+                match up.resolve(name, qtype).await {
+                    Ok((addrs, ttl)) => {
+                        let ttl = self.store(name.as_bytes(), qtype, &addrs, ttl);
+                        Ok((addrs, ttl))
+                    }
+                    Err(e) => {
+                        self.store_failure(name.as_bytes(), qtype, &e);
+                        Err(e)
+                    }
+                }
+            })
+            .await
+            .clone();
+        let mut inflight = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+        if inflight.get(&key).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
+            inflight.remove(&key);
+        }
+        r
     }
 }
 
@@ -326,17 +461,146 @@ mod tests {
         let c = AliasCache::new(2);
         let n = Name::from_text("a.example").unwrap();
         let ip: IpAddr = "192.0.2.1".parse().unwrap();
-        assert!(c.get(n.as_bytes(), rtype::A).is_none());
+        assert!(c.get(n.as_bytes(), rtype::A, true).is_none());
         assert_eq!(c.store(n.as_bytes(), rtype::A, &[ip], 99999), MAX_TTL);
-        let (a, ttl) = c.get(n.as_bytes(), rtype::A).unwrap();
-        assert_eq!(a, vec![ip]);
-        assert!((MAX_TTL - 1..=MAX_TTL).contains(&ttl));
-        assert!(c.get(n.as_bytes(), rtype::AAAA).is_none());
+        let got = c.get(n.as_bytes(), rtype::A, true).unwrap();
+        assert_eq!(got.addrs, vec![ip]);
+        assert!((MAX_TTL - 1..=MAX_TTL).contains(&got.ttl));
+        assert!(!got.refresh, "fresh");
+        assert!(c.get(n.as_bytes(), rtype::AAAA, true).is_none());
         assert_eq!(c.store(n.as_bytes(), rtype::AAAA, &[], 0), 0);
-        assert!(c.get(n.as_bytes(), rtype::AAAA).is_none());
+        assert!(c.get(n.as_bytes(), rtype::AAAA, true).is_none());
+        // TTL 0 also drops what was cached before.
+        c.store(n.as_bytes(), rtype::A, &[ip], 0);
+        assert!(c.get(n.as_bytes(), rtype::A, true).is_none());
+        c.store(n.as_bytes(), rtype::A, &[ip], 10);
         c.store(b"\x01b\x00", rtype::A, &[ip], 10);
         c.store(b"\x01c\x00", rtype::A, &[ip], 10);
         assert!(c.entries.lock().unwrap().len() <= 2);
+        assert!(
+            c.get(b"\x01c\x00", rtype::A, true).is_some(),
+            "the newest stays"
+        );
+    }
+
+    fn expire_in(c: &AliasCache, name: &[u8], qtype: u16, left: f64) {
+        c.expire_in(name, qtype, left);
+    }
+
+    #[test]
+    fn refresh_ahead() {
+        let c = AliasCache::new(10);
+        let n = b"\x01a\x07example\x00";
+        let ip: IpAddr = "192.0.2.1".parse().unwrap();
+        c.store(n, rtype::A, &[ip], 100);
+        expire_in(&c, n, rtype::A, 50.0);
+        assert!(
+            !c.get(n, rtype::A, true).unwrap().refresh,
+            "half its TTL left"
+        );
+        // In the last tenth: one caller is told to refresh, the rest not.
+        expire_in(&c, n, rtype::A, 9.0);
+        assert!(
+            !c.get(n, rtype::A, false).unwrap().refresh,
+            "cannot refresh"
+        );
+        let got = c.get(n, rtype::A, true).unwrap();
+        assert!(got.refresh);
+        assert_eq!((got.addrs, got.ttl), (vec![ip], 9));
+        assert!(
+            !c.get(n, rtype::A, true).unwrap().refresh,
+            "handed out once"
+        );
+        // A failed refresh may be handed out again once the failure is
+        // forgotten.
+        c.store_failure(n, rtype::A, "timeout");
+        assert!(
+            !c.get(n, rtype::A, true).unwrap().refresh,
+            "failed just now"
+        );
+        c.failures.lock().unwrap().clear();
+        assert!(c.get(n, rtype::A, true).unwrap().refresh);
+        // A stored answer starts over.
+        c.store(n, rtype::A, &[ip], 100);
+        assert!(!c.get(n, rtype::A, true).unwrap().refresh);
+    }
+
+    #[test]
+    fn stale() {
+        let c = AliasCache::new(10);
+        let n = b"\x01a\x07example\x00";
+        let ip: IpAddr = "192.0.2.1".parse().unwrap();
+        c.store(n, rtype::A, &[ip], 100);
+        expire_in(&c, n, rtype::A, -1.0);
+        // Nobody to replace it: a miss, as without serve-stale.
+        assert!(c.get(n, rtype::A, false).is_none());
+        // Served stale while its refresh runs.
+        let got = c.get(n, rtype::A, true).unwrap();
+        assert_eq!(
+            (got.addrs, got.ttl, got.refresh),
+            (vec![ip], STALE_TTL, true)
+        );
+        let got = c.get(n, rtype::A, false).unwrap();
+        assert_eq!((got.ttl, got.refresh), (STALE_TTL, false));
+        // and after it failed: the resolver's failure does not fail the
+        // ALIAS.
+        c.store_failure(n, rtype::A, "timeout");
+        let got = c.get(n, rtype::A, true).unwrap();
+        assert_eq!((got.addrs, got.refresh), (vec![ip], false));
+        assert!(c.get(n, rtype::A, false).is_some());
+        // Not beyond STALE_FOR.
+        expire_in(&c, n, rtype::A, -(STALE_FOR.as_secs_f64() + 1.0));
+        assert!(c.get(n, rtype::A, true).is_none());
+    }
+
+    /// A resolver on localhost that answers every A query with 192.0.2.7,
+    /// TTL 60, after delay; counts the queries.
+    async fn fake_resolver(delay: Duration) -> (Upstream, Arc<std::sync::atomic::AtomicUsize>) {
+        let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = sock.local_addr().unwrap();
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = seen.clone();
+        tokio::spawn(async move {
+            let mut buf = [0u8; 512];
+            loop {
+                let Ok((n, peer)) = sock.recv_from(&mut buf).await else {
+                    return;
+                };
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let (_, qend) = Name::parse(&buf[..n], 12).unwrap();
+                let mut m = buf[..qend + 4].to_vec();
+                m[2] |= 0x80;
+                m[7] = 1; // ANCOUNT
+                m[11] = 0; // no OPT back
+                m.extend_from_slice(&[0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 7]);
+                tokio::time::sleep(delay).await;
+                let _ = sock.send_to(&m, peer).await;
+            }
+        });
+        (Upstream::new(&[addr.to_string()]).unwrap(), seen)
+    }
+
+    #[tokio::test]
+    async fn one_lookup_for_concurrent_misses() {
+        let (up, seen) = fake_resolver(Duration::from_millis(100)).await;
+        let c = AliasCache::new(10);
+        let n = Name::from_text("t.example").unwrap();
+        let want: Resolved = Ok((vec!["192.0.2.7".parse().unwrap()], 60));
+        let got = tokio::join!(
+            c.resolve(&up, &n, rtype::A),
+            c.resolve(&up, &n, rtype::A),
+            c.resolve(&up, &n, rtype::A),
+        );
+        assert_eq!(got, (want.clone(), want.clone(), want));
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(
+            c.inflight.lock().unwrap().is_empty(),
+            "nothing left running"
+        );
+        assert_eq!(c.get(n.as_bytes(), rtype::A, true).unwrap().ttl, 60);
+        // A later miss asks again.
+        c.resolve(&up, &n, rtype::A).await.unwrap();
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]

@@ -423,18 +423,9 @@ async fn answer_upstream(
     // One lookup per query is all an answer needs; a few more guard
     // against an index that changed in between.
     for _ in 0..3 {
-        let result = match up.resolve(&name, qtype).await {
-            Ok((addrs, ttl)) => {
-                let ttl = engine
-                    .alias_cache
-                    .store(name.as_bytes(), qtype, &addrs, ttl);
-                Ok((addrs, ttl))
-            }
-            Err(e) => {
-                engine.alias_cache.store_failure(name.as_bytes(), qtype, &e);
-                Err(e)
-            }
-        };
+        // Shared with every query for the same target that missed the
+        // cache meanwhile.
+        let result = engine.alias_cache.resolve(&up, &name, qtype).await;
         let ans = UpstreamAnswer {
             name,
             qtype,
