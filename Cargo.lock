@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "miggidns-api"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "http",
@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "miggidns-cp"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1856,7 +1856,7 @@ dependencies = [
 
 [[package]]
 name = "miggidns-dns"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "ring",
@@ -1866,7 +1866,7 @@ dependencies = [
 
 [[package]]
 name = "miggidns-e2e"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "hickory-proto",
@@ -1885,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "miggidns-node"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "arc-swap",
  "base64 0.23.1",
