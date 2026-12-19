@@ -73,11 +73,24 @@ struct Entry {
 #[derive(Debug, PartialEq)]
 pub struct Cached {
     pub addrs: Vec<IpAddr>,
-    /// The remaining lifetime, or STALE_TTL once expired.
+    /// The remaining lifetime (see coarse_ttl), or STALE_TTL once expired.
     pub ttl: u32,
     /// The caller is to replace the answer (AliasCache::resolve); no other
     /// caller is told so until that lookup stored or failed.
     pub refresh: bool,
+}
+
+/// A remaining lifetime of secs, as answers give it: rounded down to a step
+/// of an eighth of its power of two (36 for 37, 3584 for 3599), at most
+/// 12.5 % less. A TTL counting down by the second would make every signed
+/// ALIAS answer a new RRset to sign; in steps, its signature is cached
+/// (dnssec::ContentSigs) and served for a while.
+fn coarse_ttl(secs: u32) -> u32 {
+    if secs == 0 {
+        return 0;
+    }
+    let step = 1u32 << (31 - secs.leading_zeros()).saturating_sub(3);
+    secs / step * step
 }
 
 impl AliasCache {
@@ -155,7 +168,11 @@ impl AliasCache {
             STALE_TTL
         } else {
             let secs = left.as_secs() as u32 + (left.subsec_nanos() > 0) as u32;
-            secs.min(e.ttl)
+            if secs >= e.ttl {
+                e.ttl
+            } else {
+                coarse_ttl(secs)
+            }
         };
         Some(Cached {
             addrs: e.addrs.to_vec(),
@@ -485,6 +502,31 @@ mod tests {
 
     fn expire_in(c: &AliasCache, name: &[u8], qtype: u16, left: f64) {
         c.expire_in(name, qtype, left);
+    }
+
+    #[test]
+    fn coarse() {
+        for (secs, want) in [
+            (0, 0),
+            (1, 1),
+            (9, 9),
+            (15, 15),
+            (17, 16),
+            (37, 36),
+            (119, 112),
+            (300, 288),
+            (3599, 3584),
+        ] {
+            assert_eq!(coarse_ttl(secs), want, "{secs}");
+            assert!(coarse_ttl(secs) as f64 >= secs as f64 * 0.875);
+        }
+        // Fresh: the TTL as stored, not rounded.
+        let c = AliasCache::new(2);
+        let n = b"\x01a\x00";
+        c.store(n, rtype::AAAA, &[], 90);
+        assert_eq!(c.get(n, rtype::AAAA, true).unwrap().ttl, 90);
+        c.expire_in(n, rtype::AAAA, 85.5);
+        assert_eq!(c.get(n, rtype::AAAA, true).unwrap().ttl, 80);
     }
 
     #[test]

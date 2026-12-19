@@ -141,6 +141,9 @@ pub struct Zone {
     /// DNSKEY. Allocated on the first signed answer, so unsigned zones pay
     /// nothing.
     pub sigs: OnceLock<Box<[ArcSwapOption<crate::dnssec::CachedSig>]>>,
+    /// Cached signatures of RRsets made per query at names the zone holds
+    /// (no slot in sigs), keyed by their content.
+    pub content_sigs: crate::dnssec::ContentSigs,
 
     /// Keys from the control plane. A new key set rebuilds the zone, so
     /// sigs never holds signatures by an old key.
@@ -336,6 +339,7 @@ impl Zone {
             ttls: ttls.into_boxed_slice(),
             data: data.into_boxed_slice(),
             sigs: OnceLock::new(),
+            content_sigs: Default::default(),
             signing: None,
             settings: None,
             pools: (!pool_sets.is_empty()).then(|| {

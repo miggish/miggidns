@@ -249,6 +249,63 @@ impl CachedSig {
     }
 }
 
+/// Signatures cached per zone at most in ContentSigs.
+const MAX_CONTENT_SIGS: usize = 1024;
+
+/// Signatures of RRsets that are put together per query but come out the
+/// same again: ALIAS answers, the records a pool answers with, and NSEC
+/// denials at names the zone holds. Keyed by content (see content_key), so
+/// an RRset that changes gets a new signature. Without it every such
+/// answer costs a signing operation.
+#[derive(Default)]
+pub struct ContentSigs(Mutex<HashMap<Box<[u8]>, Arc<CachedSig>>>);
+
+impl ContentSigs {
+    /// The signature for key if it is cached and fresh.
+    pub fn get(&self, key: &[u8], now: u64) -> Option<Arc<CachedSig>> {
+        let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.get(key).filter(|s| s.fresh(now)).cloned()
+    }
+
+    /// Keeps sig for key. Full: the stale ones go, and if that frees
+    /// nothing, all of them; the RRsets asked for again are signed again.
+    pub fn put(&self, key: Box<[u8]>, sig: Arc<CachedSig>, now: u64) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() >= MAX_CONTENT_SIGS && !m.contains_key(&key) {
+            m.retain(|_, s| s.fresh(now));
+            if m.len() >= MAX_CONTENT_SIGS {
+                m.clear();
+            }
+        }
+        m.insert(key, sig);
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+/// What a ContentSigs entry is keyed by: everything an RRSIG covers but
+/// its times (the key, the RRset's owner, type and TTL, and its canonical
+/// RDATAs, sorted and without duplicates). The signer is the zone the
+/// cache belongs to.
+pub fn content_key(key: &ZoneKey, set: &RrsetToSign<'_>) -> Box<[u8]> {
+    let mut k = Vec::with_capacity(
+        3 + set.owner.len() + 6 + set.rdatas.iter().map(|r| 2 + r.len()).sum::<usize>(),
+    );
+    k.push(key.algorithm);
+    k.extend_from_slice(&key.tag.to_be_bytes());
+    k.extend_from_slice(set.owner);
+    k.extend_from_slice(&set.rtype.to_be_bytes());
+    k.extend_from_slice(&set.ttl.to_be_bytes());
+    for r in set.rdatas.iter() {
+        k.extend_from_slice(&(r.len() as u16).to_be_bytes());
+        k.extend_from_slice(r);
+    }
+    k.into_boxed_slice()
+}
+
 /// Signs set with key for the zone signer (lower-case wire name) at unix time
 /// now; returns the RRSIG RDATA and when to refresh it.
 pub fn sign(

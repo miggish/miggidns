@@ -1074,7 +1074,9 @@ impl Engine {
 
     /// Replaces s.rrs with the same RRs grouped into RRsets (by owner, any
     /// case, and type, in order of first appearance), each followed by its
-    /// RRSIG. Signatures of RRsets from the index are cached in the zone.
+    /// RRSIG. Signatures of RRsets from the index are cached in the zone by
+    /// slot, those of RRsets made per query at a name the zone holds by
+    /// content.
     fn sign_into(&self, z: &Zone, key: &ZoneKey, s: &mut Scratch) -> Result<(), String> {
         let rrs = std::mem::take(&mut s.rrs);
         let mut out: Vec<Rr> = Vec::with_capacity(rrs.len() * 2);
@@ -1114,7 +1116,17 @@ impl Engine {
                         );
                         s.rdatas.push(c);
                     }
+                    s.rdatas.sort();
+                    s.rdatas.dedup();
                     let lower = owner.to_lowercase();
+                    // Without a slot, cached by content, but only at a name
+                    // the zone holds: wildcard expansions and NXDOMAIN
+                    // denials are owned by the query name, which a client
+                    // picks freely, so caching them would only push out the
+                    // signatures that are asked for again.
+                    let held = slot.is_none()
+                        && in_zone(lower.as_bytes(), &z.name)
+                            .is_some_and(|rel| rel.is_empty() || z.node(rel).is_some());
                     let set = RrsetToSign {
                         owner: lower.as_bytes(),
                         labels: dnssec::rrsig_labels(lower.as_bytes()),
@@ -1122,16 +1134,24 @@ impl Engine {
                         ttl: first.ttl,
                         rdatas: &mut s.rdatas,
                     };
-                    let sig = Arc::new(dnssec::sign(key, &z.name, set, now)?);
-                    if let Some(slot) = slot {
-                        let sigs = z.sigs.get_or_init(|| {
-                            (0..z.set_count() + 2)
-                                .map(|_| arc_swap::ArcSwapOption::empty())
-                                .collect()
-                        });
-                        sigs[slot].store(Some(sig.clone()));
+                    let content = held.then(|| dnssec::content_key(key, &set));
+                    if let Some(sig) = content.as_ref().and_then(|k| z.content_sigs.get(k, now)) {
+                        sig
+                    } else {
+                        let sig = Arc::new(dnssec::sign(key, &z.name, set, now)?);
+                        if let Some(k) = content {
+                            z.content_sigs.put(k, sig.clone(), now);
+                        }
+                        if let Some(slot) = slot {
+                            let sigs = z.sigs.get_or_init(|| {
+                                (0..z.set_count() + 2)
+                                    .map(|_| arc_swap::ArcSwapOption::empty())
+                                    .collect()
+                            });
+                            sigs[slot].store(Some(sig.clone()));
+                        }
+                        sig
                     }
-                    sig
                 }
             };
             for &j in &members {
@@ -3074,6 +3094,88 @@ mod fuzz {
             Outcome::Reply
         );
         assert!(out.ends_with(&[192, 0, 2, 77]), "still the stale address");
+    }
+
+    /// RRsets made per query at names the zone holds (an ALIAS answer, a
+    /// NODATA denial) are signed once; those owned by a query name that
+    /// only a wildcard or NXDOMAIN answers are not kept. ECDSA signatures
+    /// differ each time, so an answer that comes out byte for byte the same
+    /// was not signed again.
+    #[test]
+    fn content_signatures_cached() {
+        for zone in ["s.s", "a.a.example"] {
+            let e = engine();
+            let peer: SocketAddr = "192.0.2.99:5353".parse().unwrap();
+            let mut s = Scratch::default();
+            let cached = || {
+                let idx = e.index.load();
+                let lower = Name::from_text(zone).unwrap().to_lowercase();
+                idx.find_zone(lower.as_bytes())
+                    .unwrap()
+                    .0
+                    .content_sigs
+                    .len()
+            };
+            let mut ask = |name: &str, t: u16| {
+                let pkt = query(&format!("{name}.{zone}"), t, Some((1232, true)), &[]);
+                let mut out = Vec::new();
+                assert_eq!(
+                    e.handle(&pkt, peer, Transport::Udp, None, &mut s, &mut out),
+                    Outcome::Reply
+                );
+                out
+            };
+            for (name, t, kept, rc) in [
+                ("al", rtype::A, true, rcode::NOERROR),
+                ("de", rtype::AAAA, true, rcode::NOERROR),
+                // A black lie: NOERROR, not NXDOMAIN.
+                ("x.srv", rtype::A, false, rcode::NOERROR),
+                ("nothere", rtype::A, false, rcode::NOERROR),
+                ("anything", rtype::TXT, false, rcode::NOERROR),
+            ] {
+                let before = cached();
+                let first = ask(name, t);
+                assert_eq!((first[3] & 0xF) as u16, rc, "{name}.{zone}");
+                assert_eq!(cached(), before + kept as usize, "{name}.{zone}");
+                assert_eq!(ask(name, t) == first, kept, "{name}.{zone}");
+            }
+            // The same NODATA denial in other cases: resolvers randomise the
+            // case of the names they ask for.
+            let before = cached();
+            for name in ["DE", "dE"] {
+                ask(name, rtype::AAAA);
+            }
+            assert_eq!(cached(), before, "de.{zone} in other cases");
+        }
+    }
+
+    /// What a signed answer costs per query, by kind of answer: `cargo test
+    /// --release sign_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn sign_cost() {
+        let e = engine();
+        let peer: SocketAddr = "192.0.2.99:5353".parse().unwrap();
+        let mut s = Scratch::default();
+        let mut out = Vec::new();
+        for (what, name, t, n) in [
+            ("static A", "de.s.s", rtype::A, 200_000),
+            ("ALIAS A", "al.s.s", rtype::A, 200_000),
+            ("NODATA", "de.s.s", rtype::AAAA, 200_000),
+            ("NODATA 0x20", "dE.s.S", rtype::AAAA, 200_000),
+            ("black lie", "nothere.s.s", rtype::A, 20_000),
+            ("wildcard", "x.de.s.s", rtype::A, 20_000),
+        ] {
+            let pkt = query(name, t, Some((1232, true)), &[]);
+            for round in 0..3 {
+                let t = std::time::Instant::now();
+                for _ in 0..n {
+                    e.handle(&pkt, peer, Transport::Udp, None, &mut s, &mut out);
+                }
+                let ns = t.elapsed().as_nanos() as f64 / n as f64;
+                println!("{what:12} round {round}: {ns:9.1} ns/query");
+            }
+        }
     }
 
     /// What counting costs per query: `cargo test --release count_cost --

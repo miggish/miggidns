@@ -322,12 +322,15 @@ pub fn rrsig_labels(owner: &[u8]) -> u8 {
 
 /// A black lie: the RDATA of an NSEC at qname
 /// whose next name is \000.qname and whose bitmap lists the given types plus
-/// NSEC and RRSIG.
+/// NSEC and RRSIG. The next name is in lower case whatever case the query
+/// used: NSEC RDATA is signed as it is (RFC 6840 5.1), so the same denial
+/// asked in another case (resolvers randomise it) signs and caches the same.
 pub fn nsec_black_lie(qname: &[u8], types: &mut Vec<u16>, out: &mut Vec<u8>) {
     types.push(rtype::NSEC);
     types.push(rtype::RRSIG);
     types.sort_unstable();
     types.dedup();
+    let start = out.len();
     if qname.len() + 2 <= wire::MAX_NAME {
         out.extend_from_slice(&[1, 0]);
         out.extend_from_slice(qname);
@@ -336,6 +339,8 @@ pub fn nsec_black_lie(qname: &[u8], types: &mut Vec<u16>, out: &mut Vec<u8>) {
         // name still denies nothing but the types missing from the bitmap.
         out.extend_from_slice(qname);
     }
+    // Length octets are at most 63, so only label bytes are A-Z.
+    out[start..].make_ascii_lowercase();
     type_bitmap(types, out);
 }
 
@@ -372,6 +377,18 @@ mod tests {
         );
         // window 0: A(1) MX(15) RRSIG(46) NSEC(47); window 1: CAA(257)
         assert_eq!(out, vec![0, 6, 0x40, 0x01, 0, 0, 0, 0x03, 1, 1, 0x40]);
+    }
+
+    #[test]
+    fn black_lie_next_name_lower_case() {
+        let mut types = vec![rtype::A];
+        let mut out = Vec::new();
+        nsec_black_lie(b"\x03WwW\x07EXAMPLE\x00", &mut types, &mut out);
+        // \000.www.example. and the bitmap A, RRSIG, NSEC.
+        assert_eq!(
+            out,
+            b"\x01\x00\x03www\x07example\x00\x00\x06\x40\x00\x00\x00\x00\x03"
+        );
     }
 
     #[test]
