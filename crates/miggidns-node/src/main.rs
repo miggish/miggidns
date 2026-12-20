@@ -1089,6 +1089,28 @@ fn join_token(c: &config::Config, a: &RegisterArgs) -> Result<state::JoinToken, 
 }
 
 #[cfg(test)]
+fn measure(label: &str, warm: usize, n: usize, mut run: impl FnMut()) {
+    use std::time::Instant;
+    for _ in 0..warm {
+        run();
+    }
+    let mut samples = Vec::with_capacity(n);
+    let start = Instant::now();
+    for _ in 0..n {
+        let t = Instant::now();
+        run();
+        samples.push(t.elapsed().as_nanos());
+    }
+    let rate = n as f64 / start.elapsed().as_secs_f64();
+    samples.sort_unstable();
+    println!(
+        "{label} ops/s={rate:.1} p50_ns={} p99_ns={}",
+        samples[n / 2 - 1],
+        samples[n * 99 / 100 - 1]
+    );
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
