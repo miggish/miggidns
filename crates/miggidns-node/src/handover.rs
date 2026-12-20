@@ -1198,9 +1198,11 @@ mod tests {
         let me = std::process::id();
         // SAFETY: getppid has no preconditions.
         assert_eq!(parent_of(me), Some(unsafe { libc::getppid() } as u32));
+        // The shell builtin waits for EOF without forking a child that could
+        // briefly inherit the shell executable and its start argument.
         let mut child = Command::new("sh")
-            .args(["-c", "sleep 5; :", "start"])
-            .stdin(Stdio::null())
+            .args(["-c", "read -r line || :", "start"])
+            .stdin(Stdio::piped())
             .spawn()
             .unwrap();
         let pid = child.id();
@@ -1212,8 +1214,8 @@ mod tests {
         let found = handover_running(me, &exe);
         let other = handover_running(me, Path::new("/nonexistent/miggidns"));
         let from_child = handover_running(pid, &exe);
-        let _ = child.kill();
-        let _ = child.wait();
+        // wait closes the stdin pipe before reaping the shell.
+        assert!(child.wait().unwrap().success());
         let found = found.expect("the child is found");
         assert!(found.contains(&format!("to pid {pid}")), "{found}");
         assert_eq!(other, None);
