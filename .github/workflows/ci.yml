@@ -2,6 +2,9 @@ name: CI
 
 on:
   push:
+    branches: ["**", "!release-check/v*"]
+    tags-ignore: ["v*"]
+  workflow_call:
   pull_request:
 
 permissions:
@@ -70,4 +73,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           # A failing test still leaves a good build to cache.
           cache-on-failure: true
+      - run: bash scripts/check-migrations.sh
+      - run: bash scripts/test-node-revision.sh
       - run: just e2e

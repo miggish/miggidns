@@ -9,12 +9,14 @@ direct_tests := "--test start --test accounts --test tokens --test zones --test 
 # Format and lint everything, warnings are errors
 check:
     cargo +nightly fmt --all --check
-    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
 # Unit tests of every crate; the end-to-end tests are `just e2e`
 test:
-    cargo test --workspace --all-features --exclude miggidns-e2e
-    cargo test -p miggidns-e2e --lib
+    bash scripts/check-migrations.sh
+    bash scripts/test-node-revision.sh
+    cargo test --locked --workspace --all-features --exclude miggidns-e2e
+    cargo test --locked -p miggidns-e2e --lib
 
 # Runs on any x86_64 Linux, whatever its glibc. Needs `rustup target add
 # x86_64-unknown-linux-musl` and musl-gcc (ring and SQLite are C). The
@@ -26,10 +28,12 @@ node:
     #!/usr/bin/env bash
     set -euo pipefail
     rev=$(git rev-parse --short HEAD)
-    if [ -n "$(git status --porcelain -- crates/miggidns-node proto Cargo.toml Cargo.lock)" ]; then rev="$rev-dirty"; fi
+    changes=$(git status --porcelain --untracked-files=normal -- \
+        crates/miggidns-node crates/miggidns-dns proto Cargo.toml Cargo.lock)
+    if [ -n "$changes" ]; then rev="$rev-dirty"; fi
     MIGGIDNS_REVISION=$rev cargo build --release --locked -p miggidns-node --target {{rs_target}}
     {{node_bin}} --version
-    md5sum {{node_bin}}
+    sha256sum {{node_bin}}
 
 # Postgres 18 as in production, fsync off. The container stays (docker rm -f
 # miggidns-cp-e2e-pg to throw it away); test databases are dropped by the
@@ -52,10 +56,10 @@ e2e-pg:
 # End-to-end tests of the control plane and the node
 e2e *args:
     @for tool in delv dig nsupdate openssl; do command -v $tool >/dev/null || { echo "e2e needs $tool (BIND's DNS tools)" >&2; exit 1; }; done
-    cargo build -p miggidns-cp -p miggidns-node
+    cargo build --locked -p miggidns-cp -p miggidns-node
     MIGGIDNS_CP_BIN={{justfile_directory()}}/target/debug/miggidns-cp \
         MIGGIDNS_NODE_BIN={{justfile_directory()}}/target/debug/miggidns \
-        MIGGIDNS_E2E_PG={{e2e_pg}} cargo test -p miggidns-e2e {{ if args == "" { direct_tests } else { args } }}
+        MIGGIDNS_E2E_PG={{e2e_pg}} cargo test --locked -p miggidns-e2e {{ if args == "" { direct_tests } else { args } }}
 
 # The same, each test on a database without tables: the control plane makes
 # its schema itself (the default runs on production's schema).
@@ -72,5 +76,5 @@ e2e-empty *args:
 #
 # The node against its recorded answers
 golden *args:
-    cargo build -p miggidns-node
-    MIGGIDNS_NODE_BIN={{justfile_directory()}}/target/debug/miggidns cargo test -p miggidns-e2e --test golden {{args}}
+    cargo build --locked -p miggidns-node
+    MIGGIDNS_NODE_BIN={{justfile_directory()}}/target/debug/miggidns cargo test --locked -p miggidns-e2e --test golden {{args}}

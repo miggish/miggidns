@@ -5,6 +5,7 @@ name: release
 
 on:
   push:
+    branches: ["release-check/v*"]
     tags: ["v*"]
 
 permissions:
@@ -14,6 +15,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   build:
     strategy:
       matrix:
@@ -25,10 +29,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - name: Tag matches Cargo.toml
+      - name: Version matches Cargo.toml
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
+          [ "v$version" = "${GITHUB_REF_NAME#release-check/}" ] || { echo "ref $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Toolchain
         run: |
           sudo apt-get update -q && sudo apt-get install -yq musl-tools protobuf-compiler
@@ -49,18 +54,25 @@ jobs:
           cargo build --release --locked -p miggidns-node -p miggidns-cp --target $target
           for bin in miggidns miggidns-cp; do
             cp target/$target/release/$bin $bin-${{ matrix.arch }}-linux-musl
-            ./$bin-${{ matrix.arch }}-linux-musl --version
+            actual=$(./$bin-${{ matrix.arch }}-linux-musl --version)
+            expected="$bin $VERSION"
+            if [ "$bin" = miggidns ]; then
+              expected="miggidns node $VERSION ($MIGGIDNS_REVISION)"
+            fi
+            echo "$actual"
+            test "$actual" = "$expected"
           done
+          { echo "commit $GITHUB_SHA"; rustc -Vv; } > build-${{ matrix.arch }}.txt
       - uses: actions/upload-artifact@v7
         with:
           name: miggidns-${{ matrix.arch }}
-          path: miggidns*-${{ matrix.arch }}-linux-musl
+          path: |
+            miggidns*-${{ matrix.arch }}-linux-musl
+            build-${{ matrix.arch }}.txt
 
-  release:
-    needs: build
+  package:
+    needs: [verify, build]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -70,8 +82,34 @@ jobs:
       - name: Assets
         run: |
           cp crates/miggidns-node/deploy/miggidns.service crates/miggidns-node/deploy/miggidns.toml.example out/
-          cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+          cd out
+          assets=(miggidns.service miggidns.toml.example)
+          for arch in x86_64 aarch64; do
+            assets+=("miggidns-$arch-linux-musl" "miggidns-cp-$arch-linux-musl" "build-$arch.txt")
+            grep -Fx "commit $GITHUB_SHA" "build-$arch.txt"
+          done
+          diff -u <(printf "%s\n" "${assets[@]}" | sort) <(printf "%s\n" * | sort)
+          sha256sum -- "${assets[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, build, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: out
+      - run: cd out && sha256sum --check SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "miggiDNS $GITHUB_REF_NAME" --generate-notes out/*
+        run: gh release create --verify-tag --repo "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" --title "miggiDNS $GITHUB_REF_NAME" --generate-notes out/*

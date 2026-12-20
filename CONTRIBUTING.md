@@ -18,6 +18,17 @@ You need:
 - for the end-to-end tests: Docker (for PostgreSQL), BIND's `dig`, `delv` and
   `nsupdate` (`bind9-dnsutils` on Debian and Ubuntu), and `openssl`
 
+## Identify a node build
+
+`just node` prints the version and SHA-256 checksum. The revision is the
+short Git commit with `-dirty` appended for staged, unstaged or untracked
+changes under `crates/miggidns-node`, `crates/miggidns-dns` or `proto`,
+or changes to the workspace `Cargo.toml` or `Cargo.lock`.
+
+A plain `cargo build` uses the short HEAD revision when available and
+does not check for local changes. Set `MIGGIDNS_REVISION` to supply an
+explicit revision, as the release workflow does.
+
 ## Check a change
 
 ```sh
@@ -33,6 +44,9 @@ again with `MIGGIDNS_WRITE_GOLDEN=1 just golden` and include the diff of
 `crates/miggidns-node/golden/testdata/answers.txt` in the pull request.
 
 ## Code and docs
+
+[ARCHITECTURE.md](ARCHITECTURE.md) maps storage and sync boundaries to their tests.
+It includes walkthroughs for a zone move and a failed sync.
 
 - Add or change tests with the code they cover.
 - Comments describe what the code does and why, not how it came to be.
@@ -70,3 +84,51 @@ Contributions are licensed under the
 [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`), as the
 rest of miggiDNS. Contributions to `crates/miggidns-api` are licensed under
 `MIT OR Apache-2.0`, as that crate.
+
+## Database migrations
+
+Append new migrations to the end of the list and put their implementations
+after the last migration, before the test module. Run `bash scripts/check-migrations.sh`
+to compare the released Rust definitions and both SQL baselines against
+their recorded SHA-256 checksums. The check includes formatting and comments.
+Keep the existing checksums when adding a migration. When preparing a release
+that adds migrations, verify the existing boundary first, then extend the
+script's registration and implementation boundaries to the new last migration
+and record the checksum of the extended section.
+
+## Node performance diagnostics
+
+Run these on an idle machine with the same Rust toolchain, test profile and
+temporary filesystem for each comparison. Record the revision and local
+changes. Compare the spread across runs before interpreting a difference.
+
+```sh
+for run in 1 2 3; do
+  cargo test --locked -p miggidns-node baseline_ -- --ignored --nocapture --test-threads=1 || exit 1
+  cargo test --locked -p miggidns-node size_report -- --ignored --nocapture || exit 1
+done
+```
+
+One worker measures each operation with a monotonic clock. The answer
+cases call the UDP handler directly with statistics enabled and a reused
+buffer. Each repeats one question 1,000 times to warm up and 20,000 times
+for measurement. The signed A case requests DNSSEC and exercises the warm
+signature cache. The AAAA case uses a pool with two addresses.
+
+Sync measures local SQLite apply and engine rebuild for a 1,000-record
+snapshot and a single changed address in that zone. Each uses 10 warm-ups
+and 100 samples. Both diagnostics report operations per second and nearest
+rank p50 and p99 in nanoseconds. Network transport is outside the timings.
+The size report estimates retained zone heap for 100,000 mixed records.
+It excludes allocator overhead and temporary allocations during loading.
+
+## Verify release assets without publishing
+
+Push the candidate commit to a branch named `release-check/vX.Y.Z`, using
+the workspace version. The release workflow runs CI, builds on both native
+architectures and uploads the verified files as the `release-assets`
+artifact. Only a version tag can run the publication job.
+
+To test the failure path, use a check branch with a deliberately mismatched
+version. The version check must fail and packaging and publication must be
+skipped. Never use a tag for this test.
