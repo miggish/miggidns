@@ -135,6 +135,8 @@ here.
 
 ## Development
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) to trace a record from an API write to a DNS answer.
+
 | Task | What it runs |
 | --- | --- |
 | `just check` | `cargo +nightly fmt --check` (rustfmt.toml uses nightly options) and `cargo clippy`, warnings as errors |
