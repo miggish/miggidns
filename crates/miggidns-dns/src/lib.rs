@@ -1,6 +1,7 @@
 //! DNS code the miggidns node and control plane share, so that the control
 //! plane accepts exactly the records a node can serve.
 //!
+//! - [`addresses`]: public unicast addresses for probes and transfers.
 //! - [`dnssec`]: zone keys, DS digests and RRSIGs.
 //! - [`wire`]: names, query parsing and response encoding, without allocating
 //!   per query (the node's hot path).
@@ -15,6 +16,7 @@
 //! - [`xfr`]: zone transfers and NOTIFY: queries, reading a transfer into
 //!   stored records, and the full-zone answer a node sends.
 
+pub mod addresses;
 pub mod dnssec;
 pub mod message;
 pub mod rdata;

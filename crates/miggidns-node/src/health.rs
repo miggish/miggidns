@@ -27,11 +27,12 @@ use crate::{
 use arc_swap::ArcSwap;
 use hyper::body::Body as _;
 use hyper_util::rt::TokioIo;
+use miggidns_dns::addresses::is_global;
 use std::{
     cell::Cell,
     cmp::Reverse,
     collections::{BinaryHeap, HashMap, HashSet},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv6Addr, SocketAddr},
     pin::Pin,
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -571,54 +572,6 @@ struct AbortOnDrop(tokio::task::JoinHandle<()>);
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {
         self.0.abort();
-    }
-}
-
-/// Whether ip is a public unicast address. Not global: IPv4 0/8, 10/8,
-/// 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24,
-/// 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4,
-/// 240/4; IPv6 ::/96 (with :: and ::1), 64:ff9b:1::/48, 100::/64, 2001::/23,
-/// 2001:db8::/32, 3fff::/20, fc00::/7, fe80::/10, fec0::/10, ff00::/8.
-/// IPv4-mapped, NAT64 (64:ff9b::/96) and 6to4 addresses are judged by
-/// their IPv4 address.
-pub fn is_global(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => is_global_v4(ip),
-        IpAddr::V6(ip) => is_global_v6(ip),
-    }
-}
-
-fn is_global_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    !matches!(
-        (a, b, c),
-        (0 | 10 | 127, _, _)
-            | (100, 64..=127, _)
-            | (169, 254, _)
-            | (172, 16..=31, _)
-            | (192, 0, 0 | 2)
-            | (192, 88, 99)
-            | (192, 168, _)
-            | (198, 18..=19, _)
-            | (198, 51, 100)
-            | (203, 0, 113)
-            | (224..=255, _, _)
-    )
-}
-
-fn is_global_v6(ip: Ipv6Addr) -> bool {
-    let s = ip.segments();
-    let embedded = |hi: u16, lo: u16| Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
-    match s {
-        [0, 0, 0, 0, 0, 0xffff, hi, lo] => is_global_v4(embedded(hi, lo)),
-        [0, 0, 0, 0, 0, 0, _, _] => false,
-        [0x64, 0xff9b, 0, 0, 0, 0, hi, lo] => is_global_v4(embedded(hi, lo)),
-        [0x64, 0xff9b, 1, ..] => false,
-        [0x100, 0, 0, 0, ..] => false,
-        [0x2001, 0..=0x1ff, ..] | [0x2001, 0xdb8, ..] => false,
-        [0x2002, hi, lo, ..] => is_global_v4(embedded(hi, lo)),
-        [0x3fff, 0..=0x0fff, ..] => false,
-        [first, ..] => !matches!(first, 0xfc00..=0xfdff | 0xfe80..=0xffff),
     }
 }
 
