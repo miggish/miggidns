@@ -357,11 +357,19 @@ fn ready<F: Future>(f: F) -> Option<F::Output> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SyncStatus {
+    connected: bool,
+    last_sync_unix: i64,
+    served_zones: usize,
+}
+
 pub struct Client {
     cp: ControlPlaneServiceClient<Channel>,
     node_id: String,
     syncer: Arc<Syncer>,
     seq: Arc<AtomicU64>,
+    status: Option<SyncStatus>,
     pub heartbeat: Duration,
     pub min_backoff: Duration,
     pub max_backoff: Duration,
@@ -384,9 +392,33 @@ impl Client {
             node_id,
             syncer,
             seq: Arc::new(AtomicU64::new(0)),
+            status: None,
             heartbeat: Duration::from_secs(10),
             min_backoff: Duration::from_secs(1),
             max_backoff: Duration::from_secs(60),
+        }
+    }
+
+    // A heartbeat can succeed while the sync stream is stalled. Only a
+    // validated resume or a fully applied batch advances this timestamp.
+    fn sync_status(&mut self, connected: bool) {
+        let status = SyncStatus {
+            connected,
+            last_sync_unix: if connected {
+                unix_now()
+            } else {
+                self.status.map_or(0, |s| s.last_sync_unix)
+            },
+            served_zones: self.syncer.engine.index.load().zones.len(),
+        };
+        if self.status != Some(status) {
+            self.status = Some(status);
+            info!(
+                sync_connected = status.connected,
+                last_sync_unix = status.last_sync_unix,
+                served_zones = status.served_zones,
+                "Sync status"
+            );
         }
     }
 
@@ -399,6 +431,7 @@ impl Client {
         if let Ok(Ok(pos)) = tokio::task::spawn_blocking(move || syncer.position()).await {
             self.seq.store(pos.seq, Ordering::Relaxed);
         }
+        self.sync_status(false);
         let _heartbeats = AbortOnDrop(tokio::spawn(heartbeats(
             self.cp.clone(),
             self.node_id.clone(),
@@ -431,6 +464,7 @@ impl Client {
                 _ = stop.changed() => return,
             };
             ended.lived = start.elapsed();
+            self.sync_status(false);
             if ended.healthy() {
                 backoff = self.min_backoff;
             }
@@ -529,6 +563,7 @@ impl Client {
                         break;
                     }
                     synced = true;
+                    self.sync_status(true);
                     info!(node_id = %self.node_id, seq = pos.seq, "Resumed");
                     continue;
                 }
@@ -604,6 +639,7 @@ impl Client {
                 if let Some(e) = out.err {
                     return Ended::failed(format!("apply update: {e}")).after(synced, applied);
                 }
+                self.sync_status(true);
             }
             if let Some(ended) = end {
                 return ended.after(synced, applied);
@@ -718,7 +754,7 @@ async fn release_held(syncer: Arc<Syncer>, node_id: String) {
         match tokio::task::spawn_blocking(move || s.release_held()).await {
             Ok(Ok(names)) if !names.is_empty() => {
                 let shown: Vec<&str> = names.iter().take(10).map(String::as_str).collect();
-                error!(node_id = %node_id, zones = names.len(), first = ?shown, "Removed zones whose removal was held back");
+                error!(node_id = %node_id, zones = names.len(), served_zones = syncer.engine.index.load().zones.len(), first = ?shown, "Removed zones whose removal was held back");
             }
             Ok(Ok(_)) => {}
             Ok(Err(e)) => {
@@ -1173,6 +1209,61 @@ mod tests {
         assert!(refused);
     }
 
+    fn test_syncer(path: &std::path::Path) -> Syncer {
+        let conn = db::connect(path, true).unwrap();
+        let engine = Arc::new(Engine::new(
+            Index::default(),
+            crate::engine::Config {
+                nsid: Vec::new(),
+                dnssec: false,
+                soa: crate::engine::SoaConfig::default(),
+                forward: None,
+            },
+            crate::dnssec::KeyStore::new("/nonexistent"),
+            None,
+        ));
+        Syncer {
+            applier: Mutex::new(Applier::new(conn).unwrap()),
+            engine,
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn baseline_sync() {
+        let dir = std::env::temp_dir().join(format!("miggidns-baseline-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let syncer = test_syncer(&dir.join("dns.db"));
+        let mut z = zone("a.net", &[]);
+        z.records = (0..1000)
+            .map(|i| pb::Record {
+                name: format!("host{i}"),
+                ..rec(&i.to_string())
+            })
+            .collect();
+        let mut u = pb::SyncUpdate {
+            full: true,
+            zones: vec![z],
+            ..Default::default()
+        };
+        for label in ["replacement", "incremental"] {
+            crate::measure(label, 10, 100, || {
+                u.seq += 1;
+                u.zones[0].serial += 1;
+                u.zones[0].records[0].data = format!("192.0.2.{}", 1 + u.seq % 2);
+                let out = syncer.apply(std::slice::from_ref(&u), &[]);
+                assert!(out.err.is_none(), "{:?}", out.err);
+            });
+            u.full = false;
+            let z = &mut u.zones[0];
+            z.records.truncate(1);
+            z.update_type = pb::UpdateType::Update as i32;
+            z.records[0].update_type = z.update_type;
+        }
+        drop(syncer);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Checks and states of every part go into the update; once applied,
     /// the engine answers with the states and the runner gets the checks.
     #[test]
@@ -1216,22 +1307,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("miggidns-sync-health-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("dns.db");
-        let conn = db::connect(&path, true).unwrap();
-        let engine = Arc::new(Engine::new(
-            Index::default(),
-            crate::engine::Config {
-                nsid: Vec::new(),
-                dnssec: false,
-                soa: crate::engine::SoaConfig::default(),
-                forward: None,
-            },
-            crate::dnssec::KeyStore::new("/nonexistent"),
-            None,
-        ));
-        let syncer = Syncer {
-            applier: Mutex::new(Applier::new(conn).unwrap()),
-            engine: engine.clone(),
-        };
+        let syncer = test_syncer(&path);
+        let engine = syncer.engine.clone();
         let out = syncer.apply(&[u], &[]);
         assert!(out.err.is_none(), "{:?}", out.err);
         let down = |e: &Engine| {

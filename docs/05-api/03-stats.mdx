@@ -3,7 +3,11 @@ title: Stats
 description: Query counts, answer types and answer times per zone, account and node location.
 ---
 
-Every node counts the queries it answers and reports them to the control plane once a minute.
+Each edge node sends query counts to the control plane once a minute. It starts a fresh
+bucket each minute and keeps up to 60 unacknowledged buckets in memory for retries.
+Restarting the node discards the current bucket and pending reports. The control plane
+retains the counts it already received.
+
 The control plane keeps them in two resolutions:
 
 | Steps | Kept | Has |

@@ -73,6 +73,11 @@ The control plane is up when `GET /healthz` answers `200` with
 `{"ok":true,"version":"0.2.1"}`. It answers `503` when the database does not answer within
 five seconds. `/healthz` needs no token.
 
+Each request logs `postgres_probe_us` in microseconds at `debug` on success and `warn`
+on failure. Set `MIGGIDNS_LOG=info,miggidns_cp::http=debug` to see successful probes.
+Each sample covers one `SELECT 1` through the dedicated health connection pool, including
+the wait for a connection. The main API pool can be busy even when this probe is fast.
+
 ## The first admin token
 
 The API only takes API tokens, and there are none at first. Make the first one with access to

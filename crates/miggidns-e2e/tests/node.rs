@@ -95,6 +95,23 @@ fn stored_seq(node: &Node) -> u64 {
     seq as u64
 }
 
+/// Each status line has the same three fields regardless of the zone count.
+fn sync_status(node: &Node) -> Vec<(bool, u64, usize)> {
+    let log = node.log();
+    log.lines()
+        .filter_map(|line| line.split_once("Sync status "))
+        .map(|(_, fields)| {
+            let mut words = fields.split_whitespace();
+            let mut value = |key: &str| words.next().unwrap().strip_prefix(key).unwrap();
+            let connected = value("sync_connected=").parse().unwrap();
+            let last = value("last_sync_unix=").parse().unwrap();
+            let zones = value("served_zones=").parse().unwrap();
+            assert!(words.next().is_none(), "{fields}");
+            (connected, last, zones)
+        })
+        .collect()
+}
+
 /// Waits until the node reports the account's head of the change log.
 async fn wait_synced(instance: &Instance, node_id: &str) -> u64 {
     let (client, account) = (&instance.admin.client, &instance.account.id);
@@ -200,10 +217,23 @@ async fn sync() {
         "second start did not resume"
     );
 
+    let statuses = sync_status(&node);
+    assert_eq!(statuses.first(), Some(&(false, 0, 0)));
+    assert!(statuses.contains(&(false, 0, 1)), "{statuses:?}");
+    assert!(
+        matches!(statuses.last(), Some((true, 1.., 1))),
+        "{statuses:?}"
+    );
+    assert!(node.log().contains("sqlite_apply_us="));
+
     // Deleting the zone takes it off the node.
     client.delete_zone(account, "example.com").await.unwrap();
     node.eventually("www.example.com.", "REFUSED", Duration::from_secs(5))
         .await;
+
+    node.wait_log("served_zones=0", 2, Duration::from_secs(5))
+        .await;
+    assert!(matches!(sync_status(&node).last(), Some((true, 1.., 0))));
 
     // A deleted node's open stream ends at once, and its certificate no
     // longer works.
@@ -229,7 +259,12 @@ async fn survives_control_plane_outage() {
 
     // Without the control plane the node answers from what it has.
     cp.stop().await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    node.wait_log("Sync stream ended", 1, Duration::from_secs(10))
+        .await;
+    let statuses = sync_status(&node);
+    let (_, last, _) = statuses[statuses.len() - 2];
+    assert!(last > 0);
+    assert_eq!(statuses.last(), Some(&(false, last, 1)));
     assert_eq!(node.answer("www.example.com.").await, "192.0.2.1");
 
     // Back on the same address: the node reconnects, resumes and catches up.
@@ -245,6 +280,7 @@ async fn survives_control_plane_outage() {
         "resumed, no second snapshot"
     );
     assert!(log.matches("Resumed").count() >= 1, "no resume in the log");
+    assert!(matches!(sync_status(&node).last(), Some((true, t, 1)) if *t >= last));
 }
 
 /// The control plane retires every connection after its maximum age (a
@@ -449,4 +485,34 @@ async fn renews_certificate() {
     node.start();
     node.wait_log("certificate revoked", 1, Duration::from_secs(15))
         .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_status_has_fixed_fields_across_zones() {
+    let (_db, _cp, instance, token) = fixture().await;
+    let mut node = Node::new();
+    node.register(&token, "rs1");
+    node.start();
+    node.wait_log("served_zones=1", 1, Duration::from_secs(10))
+        .await;
+    for i in 0..8 {
+        instance
+            .admin
+            .client
+            .create_zone(
+                &instance.account.id,
+                &NewZone {
+                    name: format!("zone{i}.test"),
+                },
+            )
+            .await
+            .unwrap();
+    }
+    node.wait_log("served_zones=9", 1, Duration::from_secs(10))
+        .await;
+    let statuses = sync_status(&node);
+    assert!(
+        matches!(statuses.last(), Some((true, 1.., 9))),
+        "{statuses:?}"
+    );
 }

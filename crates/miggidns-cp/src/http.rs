@@ -779,19 +779,22 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
 /// its own ([`crate::db::connect_health`]): busy API requests holding every
 /// connection of the main pool do not make the database look down.
 async fn healthz(health: DatabaseConnection) -> Result<Json<Value>, ApiError> {
+    let start = Instant::now();
     let answer = tokio::time::timeout(HEALTH_TIMEOUT, health.execute_unprepared("SELECT 1")).await;
+    let postgres_probe_us = start.elapsed().as_micros() as u64;
     let failed = match answer {
         Ok(Ok(_)) => None,
         Ok(Err(err)) => Some(err.to_string()),
         Err(_) => Some(format!("no answer within {HEALTH_TIMEOUT:?}")),
     };
     if let Some(err) = failed {
-        tracing::warn!(error = %err, "health check: the database does not answer");
+        tracing::warn!(postgres_probe_us, error = %err, "health check: the database does not answer");
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "the database does not answer",
         ));
     }
+    tracing::debug!(postgres_probe_us, "health check: the database answered");
     Ok(Json(
         json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }),
     ))

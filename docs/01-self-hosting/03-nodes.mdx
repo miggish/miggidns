@@ -167,6 +167,35 @@ for six hours, then removes them. This guards against an empty or wrong control 
 node. If the removal is meant, start the node once with
 `miggidns start --allow-zone-drop`.
 
+## Monitor a node
+
+For an edge node, compare the pool's `logSeq` with the node's `syncedSeq` in the
+[API](/miggidns/api/nodes-and-pools). The difference counts outstanding changes. A recent
+`lastSeen` alone cannot tell you whether the node is keeping up. Heartbeats continue
+during a sync outage.
+
+At log level `info`, an edge node checks `Sync status` on startup, after a resume or
+successful batch, and when the sync stream ends. It logs the first sample and each
+change. Treat the three fields as values per node when collecting metrics.
+
+| Field | Meaning |
+| --- | --- |
+| `sync_connected` | Starts false. Turns true on a valid resume or a successfully applied batch and false when the stream ends. |
+| `last_sync_unix` | Unix seconds on the node at the last successful resume or batch. Starts at zero on every process start. Disconnects preserve it. An idle stream can stay connected without advancing it. |
+| `served_zones` | Number of zones in the live index, including any held for removal. On restart the node loads them from SQLite. A delayed removal also logs the resulting count. |
+
+Check the service manager for a stopped process. A final disconnect event is not guaranteed
+on shutdown. Standalone nodes report the zone count as `zones` when loading and reloading.
+
+For database write times, set `log_level = "debug"`. The field `sqlite_apply_us` gives
+microseconds per attempted write batch, including the transaction and excluding the index
+rebuild. Failed attempts log at `warn`. Each retry has its own measurement.
+
+Use [query stats](/miggidns/api/stats) for response counts and answer latency in
+microseconds. For failover, `GET /accounts/{account}/health-checks/{id}` gives the last
+decision in `state.healthy`, its time in `state.changedAt` and each node's latest view.
+Probe latency is in milliseconds. See [health checks](/miggidns/health-checks).
+
 ## What a node answers
 
 - Zones of its pool, with the answer flag `aa`. Names outside them get `REFUSED`.
