@@ -1,8 +1,10 @@
 # docs.miggi.sh includes docs/ as a submodule of miggish/docs. A push to main
 # that changes docs/ tells that repository to move the submodule to the newest
 # commit and check that the site builds (deploying docs.miggi.sh is manual).
-# Needs the secret DOCS_DISPATCH_TOKEN: a fine-grained token for miggish/docs
-# with the permission Contents: read and write.
+# It acts as the GitHub App of miggish (installed on miggish/docs with
+# Contents: read and write): the variable MIGGI_BOT_CLIENT_ID holds the app's
+# client ID, the secret MIGGI_BOT_PRIVATE_KEY its private key. Without the
+# variable (a fork, for example) the job is skipped.
 name: docs
 
 on:
@@ -14,11 +16,21 @@ permissions: {}
 
 jobs:
   dispatch:
+    if: vars.MIGGI_BOT_CLIENT_ID != ''
     runs-on: ubuntu-24.04
     steps:
+      - name: Token for miggish/docs
+        id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MIGGI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.MIGGI_BOT_PRIVATE_KEY }}
+          owner: miggish
+          repositories: docs
+          permission-contents: write
       - name: Notify miggish/docs
         env:
-          GH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           gh api repos/miggish/docs/dispatches \
             -f event_type=submodules \
