@@ -628,6 +628,42 @@ async fn nodes_serve_imported_records() {
     node.eventually("other.example.com.", "192.0.2.1", Duration::from_secs(10))
         .await;
     node.stop().await;
+
+    // Replay a replacement made while disconnected, including its deletions.
+    client
+        .import_zone(
+            account,
+            ZONE,
+            &import(
+                "$TTL 60\nback AAAA 2001:db8::77\n",
+                ImportMode::Replace,
+                false,
+            ),
+        )
+        .await
+        .unwrap();
+    node.start();
+    node.eventually("other.example.com.", "NXDOMAIN", Duration::from_secs(10))
+        .await;
+    let addr = node.dns_addr();
+    let out = std::process::Command::new("dig")
+        .args([
+            "-r",
+            &format!("@{}", addr.ip()),
+            "-p",
+            &addr.port().to_string(),
+            "+short",
+            "back.example.com.",
+            "AAAA",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim(),
+        "2001:db8::77"
+    );
+    node.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

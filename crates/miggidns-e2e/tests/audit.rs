@@ -722,3 +722,44 @@ async fn old_entries_are_pruned_in_batches() {
     let feed = follow(&instance.admin.client, account, None, AuditQuery::default()).await;
     assert_eq!(actions(&feed), ["zone.create", "kept"]);
 }
+
+/// Fail at the audit insert, after the API has accepted a valid record.
+#[tokio::test(flavor = "multi_thread")]
+async fn record_and_audit_commit_together() {
+    let db = TestDb::empty().await;
+    let mut cp = ControlPlane::start(&db).await;
+    let instance = Instance::set_up(&cp).await;
+    let client = &instance.admin.client;
+    let account = &instance.account.id;
+    let zone = "example.com";
+    client
+        .create_zone(account, &NewZone { name: zone.into() })
+        .await
+        .unwrap();
+    let serial = client.get_zone(account, zone).await.unwrap().serial;
+    let www = record("www", RecordType::A, 300, "192.0.2.1");
+    let pg = db.client().await;
+    pg.batch_execute(
+        "ALTER TABLE audit_log ADD CONSTRAINT reject_record_audit
+         CHECK (action <> 'records.change')",
+    )
+    .await
+    .unwrap();
+    let (status, _) = api_error(client.create_record(account, zone, &www).await);
+    assert_eq!(status, 500);
+    assert!(client.list_records(account, zone).await.unwrap().is_empty());
+    assert_eq!(client.get_zone(account, zone).await.unwrap().serial, serial);
+    let feed = || follow(client, account, Some(zone), AuditQuery::default());
+    assert_eq!(actions(&feed().await), ["zone.create"]);
+
+    pg.batch_execute("ALTER TABLE audit_log DROP CONSTRAINT reject_record_audit")
+        .await
+        .unwrap();
+    let created = client.create_record(account, zone, &www).await.unwrap();
+    cp.restart().await;
+    let records = client.list_records(account, zone).await.unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].id, created.id);
+    assert_ne!(client.get_zone(account, zone).await.unwrap().serial, serial);
+    assert_eq!(actions(&feed().await), ["zone.create", "records.change"]);
+}

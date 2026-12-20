@@ -152,8 +152,57 @@ async fn makes_production_schema_on_empty_database() {
 #[tokio::test(flavor = "multi_thread")]
 async fn same_schema_from_production_and_from_empty() {
     let (from_production, from_empty) = (TestDb::baseline().await, TestDb::empty().await);
+    let pg = from_production.client().await;
+    pg.batch_execute(
+        "INSERT INTO users (id) VALUES ('owner');
+         INSERT INTO accounts (id, owner_id) VALUES ('account', 'owner');
+         INSERT INTO zones (id, name, account_id, serial, created_at)
+             VALUES ('zone', 'example.com', 'account', 42, now());
+         INSERT INTO records (id, zone_id, name, type, ttl, data, created_at) VALUES
+             ('apex', 'zone', 'Example.COM.', 1, 300, '192.0.2.1', now()),
+             ('host', 'zone', 'WWW.Example.COM.', 1, 600, '192.0.2.2', now());",
+    )
+    .await
+    .unwrap();
     let _a = ControlPlane::start(&from_production).await;
     let _b = ControlPlane::start(&from_empty).await;
+    async fn migrations(db: &TestDb) -> Vec<String> {
+        db.client()
+            .await
+            .query("SELECT version FROM seaql_migrations ORDER BY version", &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect()
+    }
+    let fresh = migrations(&from_empty).await;
+    assert!(!fresh.is_empty());
+    assert_eq!(migrations(&from_production).await, fresh);
+
+    // Legacy absolute names become relative, preserving record identity and
+    // data.
+    let rows = pg
+        .query(
+            "SELECT r.id, r.name, r.ttl, r.data FROM records r
+             JOIN zones z ON z.id = r.zone_id JOIN accounts a ON a.id = z.account_id
+             WHERE a.id = 'account' AND z.id = 'zone' AND z.name = 'example.com'
+                 AND z.serial = 42 AND r.type = 1 ORDER BY r.id",
+            &[],
+        )
+        .await
+        .unwrap();
+    let records: Vec<(&str, &str, i64, &str)> = rows
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+        .collect();
+    assert_eq!(
+        records,
+        [
+            ("apex", "@", 300, "192.0.2.1"),
+            ("host", "www", 600, "192.0.2.2")
+        ]
+    );
     let (a, b) = (from_production.schema().await, from_empty.schema().await);
     let differ = |x: &Schema, y: &Schema| -> Vec<String> {
         x.minus(y)
@@ -245,6 +294,7 @@ async fn healthz_follows_the_database() {
         cp.log()
             .contains("health check: the database does not answer")
     );
+    assert!(cp.log().contains("postgres_probe_us="));
     db.allow_connections(true).await;
     let (status, body) = cp.get("/api/healthz").await.unwrap();
     assert_eq!(status, 200, "{body}");
