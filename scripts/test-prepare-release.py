@@ -71,7 +71,7 @@ gh() {
         */commits/commit)
             jq -n --arg message "$message" --argjson verified "$VERIFIED" '
                 {author:{login:"miggish[bot]"},committer:{login:"miggish[bot]"},
-                 parents:[{sha:"source"}],commit:{message:$message,tree:{sha:"tree"},
+                 parents:[{sha:"source"}],commit:{message:($message + "\n"),tree:{sha:"tree"},
                  verification:{verified:$verified}}}' ;;
         */git/ref/heads/main) echo "$MAIN" ;;
         *) exit 1 ;;
@@ -94,6 +94,10 @@ source scripts/write-release.sh
                 )
                 self.assertEqual(result.returncode == 0, bool(expected), result.stderr)
                 self.assertEqual(result.stdout.strip(), expected)
+                if verified == "false":
+                    self.assertIn("Release verification failed", result.stderr)
+                if main == "drift":
+                    self.assertIn("Expected main at source", result.stderr)
 
 
 class PrepareRelease(unittest.TestCase):
