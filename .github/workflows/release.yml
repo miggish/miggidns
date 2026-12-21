@@ -32,6 +32,7 @@ jobs:
       - name: Version matches Cargo.toml
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [[ "$version" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}(-rc\.[1-9][0-9]*)?$ ]]
           [ "v$version" = "${GITHUB_REF_NAME#release-check/}" ] || { echo "ref $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Toolchain
@@ -101,15 +102,30 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [verify, build, package]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: release-assets
           path: out
       - run: cd out && sha256sum --check SHA256SUMS
+      - name: Token for publishing the release
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MIGGI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.MIGGI_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
       - name: Publish
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create --verify-tag --repo "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" --title "miggiDNS $GITHUB_REF_NAME" --generate-notes out/*
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          flags=()
+          if [[ "$tag" == *-rc.* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create --verify-tag --repo "$GITHUB_REPOSITORY" "$tag" \
+            --title "miggiDNS $tag" --generate-notes "${flags[@]}" out/*

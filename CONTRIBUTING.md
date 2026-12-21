@@ -122,6 +122,49 @@ rank p50 and p99 in nanoseconds. Network transport is outside the timings.
 The size report estimates retained zone heap for 100,000 mixed records.
 It excludes allocator overhead and temporary allocations during loading.
 
+## Publish a release
+
+For local release tests, run `python3 scripts/test-prepare-release.py` with
+Python 3.11 or later, Bash and `jq`. The tests simulate Git and GitHub writes.
+
+Open **Actions → Trigger Release → Run workflow** on `main`. Choose
+**Stable** or **Release Candidate** and a bump. The defaults are Stable,
+Patch and dry run off. From `0.2.2`, Patch targets `0.2.3`, Minor targets
+`0.3.0` and Major targets `1.0.0`.
+
+Start with **Dry run**. Review the source SHA, manifest and lockfile diff,
+previous candidate's source and check results in the job summaries.
+Locked Cargo metadata and CI run on the proposed version. A dry run ends
+there without requesting an App token or updating refs.
+
+Candidates leave main unchanged. A patch candidate from `0.2.2` gets
+`v0.2.3-rc.1`, then one above the highest existing candidate number.
+Stable uses the selected main commit and retests it, even if main moved
+since the last candidate. Review intervening changes before dispatch.
+A higher existing release target blocks a lower one.
+
+For a real run, explicitly certify the version change under the DCO.
+The only exception to the author sign-off rule is the automated version
+commit limited to `Cargo.toml` and `Cargo.lock`. GitHub signs it with
+`miggish[bot]` as author and committer. The separate `DCO-Certified-by`
+trailer records your login and GitHub noreply address, and `Release-Run`
+identifies the dispatch. The workflow verifies the identity, signature,
+message, parent and tree before pushing. Stable updates main and the tag
+atomically. If main moves, review the new source before dispatching again.
+
+Install the App on `miggish/miggidns` with Contents read/write and configure
+the `MIGGI_BOT_CLIENT_ID` variable and `MIGGI_BOT_PRIVATE_KEY` secret.
+Before the first stable release, validate a dry run and a controlled RC.
+Check the commit badge and trailers, tag SHA, both architectures, checksums
+and that `releases/latest/download/` still serves the stable assets.
+
+Follow **release** for the tag. It reruns CI and packages both architectures
+before publishing. RCs are prereleases excluded from latest. If a push
+response is lost, check the tag first. If absent and main is unchanged,
+retry the failed trigger job. Once tagged, retry failed jobs in **release**
+on that tag only. Inspect and remove any incomplete draft left by a failed
+upload before retrying. A fresh dispatch can allocate another version.
+
 ## Verify release assets without publishing
 
 Push the candidate commit to a branch named `release-check/vX.Y.Z`, using

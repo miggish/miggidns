@@ -1,0 +1,117 @@
+name: Trigger Release
+run-name: ${{ inputs.release_type }} (${{ inputs.bump }}) by @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: Release type
+        required: true
+        type: choice
+        default: Stable
+        options: [Stable, Release Candidate]
+      bump:
+        description: Version bump
+        required: true
+        type: choice
+        default: Patch
+        options: [Patch, Minor, Major]
+      dry_run:
+        description: Dry run
+        type: boolean
+        default: false
+      sign_off:
+        description: I certify this version change under the Developer Certificate of Origin (developercertificate.org)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: prepare-release
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - name: Validate request
+        env:
+          TYPE: ${{ inputs.release_type }}
+          DRY: ${{ inputs.dry_run }}
+          CERTIFIED: ${{ inputs.sign_off }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main || { echo "Select main"; exit 1; }
+          test "$DRY" = true || test "$CERTIFIED" = true || { echo "DCO certification required"; exit 1; }
+          case "$TYPE" in
+            Stable) refs="advance main and create tag" ;;
+            'Release Candidate') refs="create tag only" ;;
+            *) exit 1 ;;
+          esac
+          echo "$TYPE requested by @$GITHUB_ACTOR at $GITHUB_SHA ($refs, dry run $DRY)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        env:
+          TYPE: ${{ inputs.release_type }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          args=("${BUMP,,}" --source "$GITHUB_SHA")
+          if [[ "$TYPE" == 'Release Candidate' ]]; then args+=(--candidate); fi
+          version=$(python3 scripts/prepare-release.py "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git diff --check
+          {
+            echo '~~~diff'
+            git diff -- Cargo.toml Cargo.lock
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cargo metadata --locked --format-version 1 >/dev/null
+
+  checks:
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+    with:
+      proposed_version: ${{ needs.plan.outputs.version }}
+
+  summary:
+    if: always()
+    needs: [plan, checks]
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Plan and locked metadata ${{ needs.plan.result }}, proposed tree CI ${{ needs.checks.result }}" >> "$GITHUB_STEP_SUMMARY"
+
+  write:
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.sign_off
+    needs: [plan, checks]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Recheck the plan
+        env:
+          TYPE: ${{ inputs.release_type }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          args=("${BUMP,,}" --source "$GITHUB_SHA")
+          if [[ "$TYPE" == 'Release Candidate' ]]; then args+=(--candidate); fi
+          test "$(python3 scripts/prepare-release.py "${args[@]}")" = "$VERSION"
+      - id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MIGGI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.MIGGI_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - name: Verify the signed commit and update refs atomically
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: bash scripts/write-release.sh

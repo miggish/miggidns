@@ -5,6 +5,10 @@ on:
     branches: ["**", "!release-check/v*"]
     tags-ignore: ["v*"]
   workflow_call:
+    inputs:
+      proposed_version:
+        type: string
+        default: ""
   pull_request:
 
 permissions:
@@ -21,6 +25,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - if: inputs.proposed_version != ''
+        env:
+          VERSION: ${{ inputs.proposed_version }}
+        run: python3 scripts/prepare-release.py --apply "$VERSION"
       - run: rustup toolchain install nightly-2026-11-29 --profile minimal -c rustfmt
       - run: cargo +nightly-2026-11-29 fmt --all --check
 
@@ -28,22 +36,30 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - if: inputs.proposed_version != ''
+        env:
+          VERSION: ${{ inputs.proposed_version }}
+        run: python3 scripts/prepare-release.py --apply "$VERSION"
       - run: sudo apt-get update -q && sudo apt-get install -yq protobuf-compiler
       - run: rustup toolchain install stable --profile minimal -c clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && inputs.proposed_version == '' }}
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
   test:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - if: inputs.proposed_version != ''
+        env:
+          VERSION: ${{ inputs.proposed_version }}
+        run: python3 scripts/prepare-release.py --apply "$VERSION"
       - run: sudo apt-get update -q && sudo apt-get install -yq protobuf-compiler
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && inputs.proposed_version == '' }}
       - run: cargo test --locked --workspace --all-features --exclude miggidns-e2e
       - run: cargo test --locked -p miggidns-e2e --lib
 
@@ -66,13 +82,18 @@ jobs:
           --health-retries 15
     steps:
       - uses: actions/checkout@v7
+      - if: inputs.proposed_version != ''
+        env:
+          VERSION: ${{ inputs.proposed_version }}
+        run: python3 scripts/prepare-release.py --apply "$VERSION"
       - run: sudo apt-get update -q && sudo apt-get install -yq protobuf-compiler bind9-dnsutils just
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && inputs.proposed_version == '' }}
           # A failing test still leaves a good build to cache.
           cache-on-failure: true
+      - run: python3 scripts/test-prepare-release.py
       - run: bash scripts/check-migrations.sh
       - run: bash scripts/test-node-revision.sh
       - run: just e2e
