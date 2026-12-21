@@ -34,9 +34,11 @@ rusqlite = { workspace = true, features = ["bundled"] }
 rustls = { workspace = true, features = ["ring", "std", "logging"] }
 rustls-pki-types.workspace = true
 rustls-webpki.workspace = true
+semver.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 socket2.workspace = true
+tempfile.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "time", "macros", "signal", "sync", "io-util"] }
 tokio-rustls = { workspace = true, features = ["ring"] }

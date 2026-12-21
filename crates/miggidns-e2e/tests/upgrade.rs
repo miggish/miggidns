@@ -590,3 +590,128 @@ async fn changed_listen_addresses_need_a_restart() {
         .await;
     node.stop().await;
 }
+
+fn mock_github(node: &Node) {
+    let script = node.dir().join("curl.sh");
+    fs::write(
+        &script,
+        r#"#!/bin/sh
+set -eu
+while [ "$1" != --output ]; do shift; done
+name=miggidns-$(uname -m)-linux-musl
+case "$3" in
+  https://github.com/miggish/miggidns/releases/latest/download/SHA256SUMS)
+    hash=$(sha256sum < "$ASSET")
+    echo "${hash%% *}  $name" > "$2" ;;
+  https://github.com/miggish/miggidns/releases/latest/download/"$name")
+    cp "$ASSET" "$2" ;;
+  *) exit 1 ;;
+esac
+"#,
+    )
+    .unwrap();
+    Node::install_executable(&script, &node.dir().join("curl"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn github_upgrade_restores_on_failure_then_hands_over() {
+    use std::os::unix::fs::MetadataExt;
+
+    let mut node = standalone().await;
+    mock_github(&node);
+    let real = node.original_binary().to_path_buf();
+    let broken = stand_in(&node.dir(), &real, "start");
+    let inode = fs::metadata(node.binary_path()).unwrap().ino();
+    let pid = node.pid();
+    let unchanged = node.upgrade_github(&real, false);
+    assert!(unchanged.status.success(), "{unchanged:?}");
+    assert_eq!(node.pid(), pid);
+    assert_eq!(fs::metadata(node.binary_path()).unwrap().ino(), inode);
+    let failure = node.upgrade_github(&broken, true);
+    assert!(
+        String::from_utf8_lossy(&failure.stderr).contains("restored previous binary"),
+        "{failure:?}"
+    );
+    assert_eq!(node.pid(), pid);
+    assert_eq!(fs::metadata(node.binary_path()).unwrap().ino(), inode);
+    let result = node.upgrade_github(&real, true);
+    assert!(result.status.success(), "{result:?}");
+    assert_ne!(fs::metadata(node.binary_path()).unwrap().ino(), inode);
+    node.eventually("www.example.com.", "192.0.2.1", WITHIN)
+        .await;
+    node.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn github_installs_a_newer_release_without_force() {
+    let mut node = standalone().await;
+    mock_github(&node);
+    let asset = node.dir().join("newer");
+    let real = node.original_binary();
+    let major = env!("CARGO_PKG_VERSION_MAJOR").parse::<u64>().unwrap() + 1;
+    let version = format!("node {major}.0.0 (abcdef0)");
+    fs::write(
+        &asset,
+        format!(
+            r#"#!/bin/sh
+if [ "$1" = --version ]; then
+    echo "miggidns {version}"
+    exit 0
+fi
+exec {real:?} "$@"
+"#
+        ),
+    )
+    .unwrap();
+    let result = node.upgrade_github(&asset, false);
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains(&version));
+    assert_eq!(
+        fs::read(node.binary_path()).unwrap(),
+        fs::read(asset).unwrap()
+    );
+    node.eventually("www.example.com.", "192.0.2.1", WITHIN)
+        .await;
+    node.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn github_keeps_both_files_when_status_is_unreadable() {
+    use std::os::unix::fs::MetadataExt;
+
+    let mut node = standalone().await;
+    mock_github(&node);
+    let inode = fs::metadata(node.binary_path()).unwrap().ino();
+    let asset = node.dir().join("uncertain");
+    let status = node.dir().join("miggidns.upgrade");
+    let path = std::env::var("PATH").unwrap();
+    let real = node.original_binary();
+    // Make the status path unreadable as a file after the CLI has cleared it.
+    fs::write(
+        &asset,
+        format!(
+            r#"#!/bin/sh
+for arg in "$@"; do
+    if [ "$arg" = start ]; then
+        PATH={path:?} mkdir {status:?}
+        exit 1
+    fi
+done
+exec {real:?} "$@"
+"#
+        ),
+    )
+    .unwrap();
+    let result = node.upgrade_github(&asset, true);
+    assert!(!result.status.success(), "{result:?}");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    let (_, backup) = stderr.trim().rsplit_once("backup at ").expect(&stderr);
+    assert_eq!(fs::metadata(backup).unwrap().ino(), inode);
+    assert_eq!(
+        fs::read(node.binary_path()).unwrap(),
+        fs::read(asset).unwrap()
+    );
+    node.eventually("www.example.com.", "192.0.2.1", WITHIN)
+        .await;
+    node.stop().await;
+}

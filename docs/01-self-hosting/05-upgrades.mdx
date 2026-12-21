@@ -8,6 +8,43 @@ The running node hands its listening sockets to the new process, which loads the
 starts answering before the old one stops reading. No query is lost, nothing binds port 53
 again, and the node's BGP or anycast announcement stays as it is.
 
+## Download from GitHub
+
+If `miggidns upgrade --help` only lists `--binary`, use the
+[manual upgrade](#deploying-a-new-binary) once to install a release that supports
+`--github`. Subsequent upgrades can download the release directly.
+
+Run the installed binary as root so it can replace the file in `/usr/local/bin`.
+
+```sh
+sudo /usr/local/bin/miggidns upgrade --github
+```
+
+On x86_64 and aarch64 Linux, this uses `curl` to fetch the latest release from
+[miggish/miggidns](https://github.com/miggish/miggidns/releases/latest). It verifies the
+node binary against the same release’s `SHA256SUMS` before running it. This checks for
+corruption and relies on GitHub and the release publisher for authenticity.
+
+After verifying the download, the command compares its version with the running node’s.
+An equal version exits successfully without replacing the file or changing the running
+process. An older version is refused. The revision in parentheses does not affect the
+comparison. To reinstall or downgrade, run `miggidns upgrade --github --force`. This also
+allows installation when the running executable and the file on disk differ and the CLI
+cannot establish the running version. Checksum and configuration checks still apply.
+
+Before installing, the command checks the staged binary against the config, then atomically
+replaces the executable and requests the socket handover. Both upgrade modes lock the
+executable directory while they run.
+
+If the request fails or the node reports a failed handover, the command restores the backup
+only when it can confirm that the old node still serves. If the result is uncertain, including
+a timeout while the old process drains, it leaves the replacement in place and prints the
+backup path. Check the PID file and node logs before retrying or removing the backup.
+
+The installed file gets mode 0755 and belongs to the installing user. Use `--binary`
+for installations that need custom file capabilities or a specific version. The command
+leaves the systemd unit and configuration alone.
+
 ## Deploying a new binary
 
 Install the new binary at the path the node runs from, atomically, then upgrade. Run it as

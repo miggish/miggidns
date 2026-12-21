@@ -334,6 +334,37 @@ impl Node {
     pub fn upgrade(&mut self, binary: &Path) -> Output {
         let old = self.try_pid().expect("the node's pid file before upgrade");
         let out = self.command(&["upgrade", "--binary", &binary.display().to_string()]);
+        self.finish_upgrade(old, out)
+    }
+
+    /// Runs the installed CLI with a local curl stand-in serving the given
+    /// asset.
+    pub fn upgrade_github(&mut self, asset: &Path, force: bool) -> Output {
+        let old = self.pid();
+        let out = Command::new(self.binary_path())
+            .arg("-c")
+            .arg(self.config_path())
+            .args(["upgrade", "--github"])
+            .args(force.then_some("--force"))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.dir().display(),
+                    std::env::var("PATH").unwrap()
+                ),
+            )
+            .env("ASSET", asset)
+            .output()
+            .unwrap();
+        if out.stdout.starts_with(b"already up to date") {
+            assert_eq!(old, self.pid());
+            return out;
+        }
+        self.finish_upgrade(old, out)
+    }
+
+    fn finish_upgrade(&mut self, old: libc::pid_t, out: Output) -> Output {
         if !out.status.success() {
             return out;
         }

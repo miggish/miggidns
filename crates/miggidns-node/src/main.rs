@@ -14,6 +14,7 @@ mod handover;
 mod health;
 mod identity;
 mod notify;
+mod release;
 mod server;
 mod standalone;
 mod state;
@@ -57,8 +58,14 @@ enum Command {
     /// sockets, then the old one exits
     Upgrade {
         /// the new binary, installed at the path the node runs from
-        #[arg(long, value_name = "PATH")]
-        binary: PathBuf,
+        #[arg(long, value_name = "PATH", required_unless_present = "github")]
+        binary: Option<PathBuf>,
+        /// Download the latest GitHub release and replace this executable
+        #[arg(long, conflicts_with = "binary")]
+        github: bool,
+        /// Allow reinstalling the same version or downgrading
+        #[arg(long, requires = "github", conflicts_with = "binary")]
+        force: bool,
     },
     /// Register this node with the control plane and store its identity
     Register(RegisterArgs),
@@ -211,13 +218,16 @@ fn run(cli: &Cli) -> Result<(), String> {
             }
             return res;
         }
-        Command::Upgrade { binary } => {
+        Command::Upgrade { binary, force, .. } => {
             let Some(c) = config::open(cli.config.as_deref(), true)? else {
                 unreachable!("a required config is never missing")
             };
             println!(
                 "{}",
-                handover::upgrade(binary, &path, &state_dir(&c.state))?
+                match binary {
+                    Some(binary) => handover::upgrade(binary, &path, &state_dir(&c.state)),
+                    None => release::upgrade(&path, &state_dir(&c.state), *force),
+                }?
             );
             return Ok(());
         }
@@ -1205,14 +1215,14 @@ mod tests {
             let cli =
                 Cli::try_parse_from(["miggidns"].iter().chain(args)).map_err(|e| e.to_string())?;
             match cli.cmd {
-                Command::Upgrade { binary } => Ok::<_, String>((cli.config, binary)),
+                Command::Upgrade { binary, .. } => Ok::<_, String>((cli.config, binary)),
                 _ => Err("not upgrade".into()),
             }
         };
         let bin = PathBuf::from("/usr/local/bin/miggidns");
         assert_eq!(
             parse(&["upgrade", "--binary", "/usr/local/bin/miggidns"]),
-            Ok((None, bin.clone()))
+            Ok((None, Some(bin.clone())))
         );
         assert_eq!(
             parse(&[
@@ -1221,7 +1231,7 @@ mod tests {
                 "-c",
                 "x.toml"
             ]),
-            Ok((Some(PathBuf::from("x.toml")), bin.clone()))
+            Ok((Some(PathBuf::from("x.toml")), Some(bin.clone())))
         );
         assert_eq!(
             parse(&[
@@ -1231,9 +1241,12 @@ mod tests {
                 "--binary",
                 "/usr/local/bin/miggidns"
             ]),
-            Ok((Some(PathBuf::from("x.toml")), bin))
+            Ok((Some(PathBuf::from("x.toml")), Some(bin)))
         );
-        // The binary is required and named.
+        assert_eq!(parse(&["upgrade", "--github"]), Ok((None, None)));
+        assert!(parse(&["upgrade", "--github", "--binary", "x"]).is_err());
+        assert!(parse(&["upgrade", "--github", "--force"]).is_ok());
+        assert!(parse(&["upgrade", "--binary", "x", "--force"]).is_err());
         assert!(parse(&["upgrade"]).is_err());
         assert!(parse(&["upgrade", "/usr/local/bin/miggidns"]).is_err());
     }

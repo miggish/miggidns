@@ -45,7 +45,7 @@ pub const STATUS_FILE: &str = "miggidns.upgrade";
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long `upgrade` waits for the handover and the old process's exit:
 /// READY_TIMEOUT and the old process's drain fit.
-const UPGRADE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const UPGRADE_TIMEOUT: Duration = Duration::from_secs(30);
 const UPGRADE_POLL: Duration = Duration::from_millis(50);
 pub const LAYOUT_CHANGED: &str =
     "listen addresses or thread count changed; restart instead of upgrade";
@@ -857,11 +857,9 @@ fn handover_running(pid: u32, exe: &Path) -> Option<String> {
     ))
 }
 
-fn denied(what: &str, e: &std::io::Error) -> String {
+pub(super) fn denied(what: &str, e: &std::io::Error) -> String {
     if e.kind() == ErrorKind::PermissionDenied {
-        format!(
-            "{what}: {e}; run upgrade as root or as the node's user (runuser -u miggidns -- miggidns upgrade ...)"
-        )
+        format!("{what}: {e}; run upgrade as root")
     } else {
         format!("{what}: {e}")
     }
@@ -871,7 +869,27 @@ fn denied(what: &str, e: &std::io::Error) -> String {
 /// waits for the outcome. Returns the line to print.
 pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, String> {
     let binary = std::fs::canonicalize(binary).map_err(|e| format!("{}: {e}", binary.display()))?;
-    let out = Command::new(&binary)
+    let _lock = lock_upgrade(&binary, dir)?;
+    let version = binary_version(&binary)?;
+    check_config(&binary, config)?;
+    let old = running_node(&binary, dir)?;
+    request_switch(old, dir)?;
+    wait_for_switch(old, &version, dir, UPGRADE_TIMEOUT)
+}
+
+pub(super) fn lock_upgrade(binary: &Path, dir: &Path) -> Result<File, String> {
+    let parent = binary.parent().ok_or("missing executable directory")?;
+    let lock = File::open(parent).map_err(|e| denied(&parent.display().to_string(), &e))?;
+    if let Err(e) = lock.try_lock() {
+        // Report a handover in progress with the PIDs involved.
+        running_node(binary, dir)?;
+        return Err(format!("lock {} for upgrade: {e}", parent.display()));
+    }
+    Ok(lock)
+}
+
+pub(super) fn binary_version(binary: &Path) -> Result<String, String> {
+    let out = Command::new(binary)
         .arg("--version")
         .stdin(Stdio::null())
         .output()
@@ -885,11 +903,14 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
         ));
     }
     let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let version = version
+    Ok(version
         .strip_prefix("miggidns ")
         .unwrap_or(&version)
-        .to_string();
-    let out = Command::new(&binary)
+        .to_string())
+}
+
+pub(super) fn check_config(binary: &Path, config: &Path) -> Result<(), String> {
+    let out = Command::new(binary)
         .arg("-c")
         .arg(config)
         .arg("check")
@@ -907,6 +928,10 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
         ));
     }
 
+    Ok(())
+}
+
+pub(super) fn running_node(binary: &Path, dir: &Path) -> Result<u32, String> {
     let pid_path = dir.join(PID_FILE);
     let old = read_pid(&pid_path)
         .map_err(|e| denied(&pid_path.display().to_string(), &e))?
@@ -946,6 +971,10 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
         return Err(reason);
     }
 
+    Ok(old)
+}
+
+pub(super) fn request_switch(old: u32, dir: &Path) -> Result<(), String> {
     let status_path = dir.join(STATUS_FILE);
     match std::fs::remove_file(&status_path) {
         Ok(()) => {}
@@ -960,6 +989,17 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
         ));
     }
 
+    Ok(())
+}
+
+pub(super) fn wait_for_switch(
+    old: u32,
+    version: &str,
+    dir: &Path,
+    timeout: Duration,
+) -> Result<String, String> {
+    let pid_path = dir.join(PID_FILE);
+    let status_path = dir.join(STATUS_FILE);
     // What the old process wrote to the status file: the handover failed.
     let check_status = || match std::fs::read_to_string(&status_path) {
         Ok(text) => {
@@ -972,7 +1012,7 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
         Err(e) => Err(denied(&status_path.display().to_string(), &e)),
     };
-    let deadline = Instant::now() + UPGRADE_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     loop {
         std::thread::sleep(UPGRADE_POLL);
         if let Some(new) = read_pid(&pid_path)
@@ -990,7 +1030,7 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
                 }
                 if Instant::now() > deadline {
                     return Err(format!(
-                        "pid {new} serves, but the old process (pid {old}) has not exited within {UPGRADE_TIMEOUT:?}"
+                        "pid {new} serves, but the old process (pid {old}) has not exited within {timeout:?}"
                     ));
                 }
                 std::thread::sleep(UPGRADE_POLL);
@@ -1011,7 +1051,7 @@ pub fn upgrade(binary: &Path, config: &Path, dir: &Path) -> Result<String, Strin
         }
         if Instant::now() > deadline {
             return Err(format!(
-                "no handover within {UPGRADE_TIMEOUT:?}; see the node's log"
+                "no handover within {timeout:?}; see the node's log"
             ));
         }
     }
