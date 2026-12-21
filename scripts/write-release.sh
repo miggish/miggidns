@@ -27,11 +27,11 @@ gh api "$repo/commits/$sha" | jq -e --arg tree "$tree" --arg base "$GITHUB_SHA" 
         committer: .committer.login,
         signature: .commit.verification.reason,
         verified: .commit.verification.verified,
-        message_matches: ((.commit.message | rtrimstr("\n")) == $message),
+        message_matches: (.commit.message == $message),
         tree_matches: (.commit.tree.sha == $tree),
         parent_matches: ([.parents[].sha] == [$base])
     } |
-    if .author == "miggish[bot]" and .committer == "miggish[bot]" and
+    if .author == "miggish[bot]" and .committer == "web-flow" and
        .verified and .message_matches and .tree_matches and .parent_matches
     then true else error("Release verification failed: " + tojson) end' >/dev/null
 

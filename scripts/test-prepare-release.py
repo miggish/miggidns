@@ -70,8 +70,8 @@ gh() {
         */git/commits) echo commit ;;
         */commits/commit)
             jq -n --arg message "$message" --argjson verified "$VERIFIED" '
-                {author:{login:"miggish[bot]"},committer:{login:"miggish[bot]"},
-                 parents:[{sha:"source"}],commit:{message:($message + "\n"),tree:{sha:"tree"},
+                {author:{login:"miggish[bot]"},committer:{login:env.COMMITTER},
+                 parents:[{sha:"source"}],commit:{message:$message,tree:{sha:"tree"},
                  verification:{verified:$verified}}}' ;;
         */git/ref/heads/main) echo "$MAIN" ;;
         *) exit 1 ;;
@@ -79,22 +79,24 @@ gh() {
 }
 source scripts/write-release.sh
 """
-        for version, main, verified, expected in [
-            ("0.2.3", "source", "true", "push --atomic origin commit:refs/tags/v0.2.3 commit:refs/heads/main"),
-            ("0.2.3-rc.1", "source", "true", "push --atomic origin commit:refs/tags/v0.2.3-rc.1"),
-            ("0.2.3", "drift", "true", ""),
-            ("0.2.3", "source", "false", ""),
+        for version, main, verified, committer, expected in [
+            ("0.2.3", "source", "true", "web-flow", "push --atomic origin commit:refs/tags/v0.2.3 commit:refs/heads/main"),
+            ("0.2.3-rc.1", "source", "true", "web-flow", "push --atomic origin commit:refs/tags/v0.2.3-rc.1"),
+            ("0.2.3", "drift", "true", "web-flow", ""),
+            ("0.2.3", "source", "false", "web-flow", ""),
+            ("0.2.3", "source", "true", "other", ""),
         ]:
             with self.subTest(version=version, main=main, verified=verified):
                 result = subprocess.run(
                     ["bash", "-c", harness], cwd=ROOT, capture_output=True, text=True,
                     env=dict(os.environ, GITHUB_REPOSITORY="fixture/repo", GITHUB_SHA="source",
                              GITHUB_RUN_ID="42", GITHUB_ACTOR="tester", GITHUB_ACTOR_ID="1",
-                             GITHUB_STEP_SUMMARY=os.devnull, VERSION=version, MAIN=main, VERIFIED=verified),
+                             GITHUB_STEP_SUMMARY=os.devnull, VERSION=version, MAIN=main,
+                             VERIFIED=verified, COMMITTER=committer),
                 )
                 self.assertEqual(result.returncode == 0, bool(expected), result.stderr)
                 self.assertEqual(result.stdout.strip(), expected)
-                if verified == "false":
+                if verified == "false" or committer != "web-flow":
                     self.assertIn("Release verification failed", result.stderr)
                 if main == "drift":
                     self.assertIn("Expected main at source", result.stderr)

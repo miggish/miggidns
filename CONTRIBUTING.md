@@ -146,7 +146,8 @@ A higher existing release target blocks a lower one.
 For a real run, explicitly certify the version change under the DCO.
 The only exception to the author sign-off rule is the automated version
 commit limited to `Cargo.toml` and `Cargo.lock`. GitHub signs it with
-`miggish[bot]` as author and committer. The separate `DCO-Certified-by`
+`miggish[bot]` as author and GitHub (`web-flow`) as committer.
+The separate `DCO-Certified-by`
 trailer records your login and GitHub noreply address, and `Release-Run`
 identifies the dispatch. The workflow verifies the identity, signature,
 message, parent and tree before pushing. Stable updates main and the tag
