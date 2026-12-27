@@ -182,3 +182,33 @@ async fn a_standing_limits_new_own_nodes() {
         .unwrap();
     Node::new().register(&token, "rs2");
 }
+
+/// A deleted account's standing goes with it: one made again under its id
+/// starts without.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_standing_goes_with_its_account() {
+    let db = TestDb::new().await;
+    let cp = ControlPlane::start(&db).await;
+    let instance = Instance::set_up(&cp).await;
+    let admin = &instance.instance_admin;
+    let paused = AccountStanding {
+        paused: true,
+        ..AccountStanding::default()
+    };
+    let new = NewZone {
+        name: "a.example".into(),
+    };
+    admin.put_account("acme", None).await.unwrap();
+    admin.put_standing("acme", &paused).await.unwrap();
+    let (status, _) = api_error(admin.create_zone("acme", &new).await);
+    assert_eq!(status, 402);
+
+    admin.delete_account("acme").await.unwrap();
+    let standings = admin.standings().await.unwrap();
+    assert!(
+        standings.iter().all(|s| s.account_id != "acme"),
+        "{standings:?}"
+    );
+    admin.put_account("acme", None).await.unwrap();
+    admin.create_zone("acme", &new).await.unwrap();
+}

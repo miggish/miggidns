@@ -209,8 +209,8 @@ pub async fn get(
 /// deletes an account for its owner): the account with everything in it.
 /// Its zones go with their records, DNSSEC keys, stats and pool entries,
 /// and the instance's pools that served them drop them; its TSIG keys, API
-/// tokens and setup keys go; its own pools go with their nodes and logs,
-/// and the streams of those nodes end. Its usage stays.
+/// tokens, setup keys and standing go; its own pools go with their nodes and
+/// logs, and the streams of those nodes end. Its usage stays.
 pub async fn delete(
     principal: Principal,
     State(state): State<AppState>,
@@ -284,6 +284,7 @@ pub async fn delete(
                     format!("DELETE FROM changes WHERE pool_id IN {POOLS}"),
                     "DELETE FROM pools WHERE owner_account_id = $1".into(),
                     "DELETE FROM api_tokens WHERE account_id = $1".into(),
+                    "DELETE FROM account_standings WHERE account_id = $1".into(),
                     "DELETE FROM accounts WHERE id = $1".into(),
                 ] {
                     tx.execute_raw(one(&sql)).await?;
