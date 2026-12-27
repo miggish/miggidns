@@ -1354,7 +1354,7 @@ mod tests {
         let sm = Message::parse(&sq).unwrap();
         let t = tsig::Tsig::of(&sm).unwrap().unwrap();
         let mut notauth = error_response(&sm, rcode::NOTAUTH);
-        tsig::push_error(&mut notauth, &t, tsig::BADKEY, NOW);
+        tsig::push_error(&mut notauth, &t, tsig::BADKEY);
         let mut r = Reader::new(&sq, Some(&key), NO_LIMIT).unwrap();
         assert_eq!(
             r.feed(&notauth, NOW),

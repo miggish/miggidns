@@ -822,6 +822,12 @@ async fn transfers_to_secondaries() {
         let soa = dig(server, zone, "SOA", &["-y", &y(&wrong), proto]);
         assert!(soa.contains("status: NOERROR"), "{proto}: {soa}");
         assert!(soa.contains("expected a TSIG"), "{proto}: {soa}");
+        // A clock an hour behind: BADTIME, signed, so dig knows the reason.
+        let behind = format!("+fuzztime={}", unix_now() - 3600);
+        let soa = dig(server, zone, "SOA", &["-y", &y(&key), proto, &behind]);
+        assert!(soa.contains("status: NOTAUTH"), "{proto}: {soa}");
+        assert!(soa.contains("BADTIME"), "{proto}: {soa}");
+        assert!(soa.contains("clocks are unsynchronized"), "{proto}: {soa}");
     }
 
     // Without the key, with another, from another address: no zone.

@@ -486,7 +486,7 @@ impl Engine {
             match tsig::verify_request(&m, &key, now) {
                 Ok(signer) => s.signer = Some(signer),
                 Err(e) => {
-                    self.tsig_failed(&q, &m, e, tr, now, s, out);
+                    self.tsig_failed(&q, &m, e, Some(&key), tr, now, s, out);
                     return Outcome::Reply;
                 }
             }
@@ -1348,7 +1348,7 @@ impl Engine {
         let signer = match st.transfer_key.as_deref() {
             None if q.tsig => {
                 // No key here to check it with (RFC 8945 5.2.1).
-                self.tsig_failed(&q, &m, tsig::Error::BadKey, tr, now, s, out);
+                self.tsig_failed(&q, &m, tsig::Error::BadKey, None, tr, now, s, out);
                 return None;
             }
             None => None,
@@ -1373,7 +1373,7 @@ impl Engine {
                 match tsig::verify_request(&m, &key, now) {
                     Ok(signer) => Some(signer),
                     Err(e) => {
-                        self.tsig_failed(&q, &m, e, tr, now, s, out);
+                        self.tsig_failed(&q, &m, e, Some(&key), tr, now, s, out);
                         return None;
                     }
                 }
@@ -1432,13 +1432,16 @@ impl Engine {
     }
 
     /// The answer to a request whose TSIG failed: NOTAUTH with the TSIG
-    /// error (RFC 8945 5.3.2), FORMERR for one that does not parse.
+    /// error (RFC 8945 5.3.2), FORMERR for one that does not parse. key is
+    /// what the request was checked with; it signs the answer to one that
+    /// failed only for its time.
     #[allow(clippy::too_many_arguments)]
     fn tsig_failed(
         &self,
         q: &Query,
         m: &Message<'_>,
         e: tsig::Error,
+        key: Option<&tsig::Key>,
         tr: Transport,
         now: u64,
         s: &mut Scratch,
@@ -1452,8 +1455,13 @@ impl Engine {
         if let Some(held_back) = self.xfr_log.allow() {
             warn!(qname = %q.qname, qtype = q.qtype, key = %t.key_name(), err = %e, held_back, "Signed query refused: TSIG");
         }
+        // Only a request whose MAC verified fails for its time.
+        let bad_time = key.filter(|_| e == tsig::Error::BadTime);
         self.finish(q, None, rcode::NOTAUTH, tr, s, out);
-        tsig::push_error(out, &t, code, now);
+        match bad_time {
+            Some(key) => tsig::push_bad_time(out, &t, key, now),
+            None => tsig::push_error(out, &t, code),
+        }
     }
 
     /// Sets the rcode, truncates to what the transport carries, encodes the

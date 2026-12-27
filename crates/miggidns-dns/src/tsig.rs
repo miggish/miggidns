@@ -9,7 +9,7 @@
 //! - a server checks a request ([`verify_request`]) and signs its answer with
 //!   the [`Signer`] that returns, or a [`StreamSigner`] for a zone transfer; a
 //!   request that fails gets a NOTAUTH answer with the TSIG error
-//!   ([`push_error`]).
+//!   ([`push_error`], or [`push_bad_time`] for one with a good MAC).
 //!
 //! Only HMAC-SHA256, -384 and -512 are taken (RFC 8945 6 leaves out SHA-1
 //! and MD5 here). Truncated MACs (RFC 8945 5.2.2.1) are not: they fail as
@@ -389,7 +389,8 @@ pub fn sign_request(msg: &mut Vec<u8>, key: &Key, now: u64) -> Vec<u8> {
 /// request may be signed with, and returns what signs the answer. Checked
 /// in the order of RFC 8945 5.2: the key, the MAC, the time. A request
 /// that fails with a TSIG error ([`Error::code`]) is answered NOTAUTH with
-/// [`push_error`]; one whose TSIG is malformed FORMERR.
+/// [`push_error`], or [`push_bad_time`] for the time: its MAC verified. One
+/// whose TSIG is malformed is answered FORMERR.
 pub fn verify_request(m: &Message<'_>, key: &Key, now: u64) -> Result<Signer, Error> {
     let t = Tsig::of(m).map_err(|()| Error::Malformed)?;
     let t = t.ok_or(Error::Unsigned)?;
@@ -405,15 +406,9 @@ pub fn verify_request(m: &Message<'_>, key: &Key, now: u64) -> Result<Signer, Er
 }
 
 /// Appends to a NOTAUTH answer to the request `t` came with the unsigned
-/// TSIG record of a failed check (RFC 8945 5.3.2): the request's key,
-/// algorithm and times, no MAC, the error; for BADTIME our time `now` as
-/// other data, so that the client can tell how far off its clock is.
-pub fn push_error(answer: &mut Vec<u8>, t: &Tsig, error: u16, now: u64) {
-    let other = if error == BADTIME {
-        now.to_be_bytes()[2..].to_vec()
-    } else {
-        Vec::new()
-    };
+/// TSIG record of a BADKEY or BADSIG error (RFC 8945 5.3.2): the request's
+/// key, algorithm and times, no MAC, the error.
+pub fn push_error(answer: &mut Vec<u8>, t: &Tsig, error: u16) {
     let id = wire::u16_at(answer, 0);
     let rd = rdata(
         t.algorithm.as_bytes(),
@@ -422,9 +417,26 @@ pub fn push_error(answer: &mut Vec<u8>, t: &Tsig, error: u16, now: u64) {
         &[],
         id,
         error,
-        &other,
+        &[],
     );
     push_tsig(answer, t.name.as_bytes(), &rd);
+}
+
+/// Appends to a NOTAUTH answer to the request `t` came with, signed with
+/// `key` outside the time window, the TSIG record of a BADTIME error (RFC
+/// 8945 5.2.3): the request's times, so that the client takes the answer
+/// whatever its clock says, and our time `now` as other data, so that it can
+/// tell how far off that clock is. Signed, as the request's MAC verified.
+pub fn push_bad_time(answer: &mut Vec<u8>, t: &Tsig, key: &Key, now: u64) {
+    let other = &now.to_be_bytes()[2..];
+    key.signer(t.fudge, t.mac.clone()).sign_with(
+        &t.mac,
+        answer,
+        t.time_signed,
+        true,
+        BADTIME,
+        other,
+    );
 }
 
 /// Checks the TSIG of a one-message answer (as a client) to a request
@@ -465,6 +477,19 @@ impl Signer {
     /// Signs `answer` after the MAC `prior`: with every TSIG variable
     /// (`full`), or only the timers. Returns the MAC.
     fn sign_after(&self, prior: &[u8], answer: &mut Vec<u8>, now: u64, full: bool) -> Vec<u8> {
+        self.sign_with(prior, answer, now, full, 0, &[])
+    }
+
+    /// [`Signer::sign_after`] with a TSIG error and its other data.
+    fn sign_with(
+        &self,
+        prior: &[u8],
+        answer: &mut Vec<u8>,
+        now: u64,
+        full: bool,
+        error: u16,
+        other: &[u8],
+    ) -> Vec<u8> {
         let mut data = Vec::with_capacity(2 + prior.len() + answer.len() + 128);
         prior_mac(prior, &mut data);
         data.extend_from_slice(answer);
@@ -476,8 +501,8 @@ impl Signer {
                 algorithm.as_bytes(),
                 now,
                 self.fudge,
-                0,
-                &[],
+                error,
+                other,
                 &mut data,
             );
         } else {
@@ -491,8 +516,8 @@ impl Signer {
             self.fudge,
             mac.as_ref(),
             id,
-            0,
-            &[],
+            error,
+            other,
         );
         push_tsig(answer, self.key_name.to_lowercase().as_bytes(), &rd);
         mac.as_ref().to_vec()
@@ -820,8 +845,8 @@ mod tests {
         );
     }
 
-    /// A NOTAUTH answer with BADTIME carries our time; the client reports
-    /// the server's TSIG error.
+    /// A NOTAUTH answer with BADTIME is signed and carries our time; the
+    /// client reports the server's TSIG error.
     #[test]
     fn error_answer() {
         let k = key("hmac-sha256");
@@ -830,15 +855,28 @@ mod tests {
         let m = parse(&q);
         let t = Tsig::of(&m).unwrap().unwrap();
         let mut r = vec![0xAB, 0xCD, 0x80, 9, 0, 0, 0, 0, 0, 0, 0, 0];
-        push_error(&mut r, &t, BADTIME, NOW + 1000);
+        let unsigned = r.len();
+        push_bad_time(&mut r, &t, &k, NOW + 1000);
         let rm = parse(&r);
         let rt = Tsig::of(&rm).unwrap().unwrap();
-        assert_eq!((rt.error, rt.mac.len()), (BADTIME, 0));
+        assert_eq!((rt.error, rt.time_signed), (BADTIME, NOW));
+        let mut data = Vec::new();
+        prior_mac(&mac, &mut data);
+        unsigned_part(&rm, &rt, &mut data);
+        full_variables(&rt, &mut data);
+        let hmac_key = hmac::Key::new(hmac::HMAC_SHA256, &k.secret);
+        hmac::verify(&hmac_key, &data, &rt.mac).unwrap();
         assert_eq!(rt.other, (NOW + 1000).to_be_bytes()[2..]);
         assert_eq!(
             verify_response(&rm, &k, &mac, NOW),
             Err(Error::Rejected(BADTIME))
         );
+        // The other errors are not signed.
+        r.truncate(unsigned);
+        r[11] = 0;
+        push_error(&mut r, &t, BADKEY);
+        let rt = Tsig::of(&parse(&r)).unwrap().unwrap();
+        assert_eq!((rt.error, rt.mac.len(), rt.other.len()), (BADKEY, 0, 0));
     }
 
     fn signed_stream(key: &Key, n: u8) -> (Vec<u8>, Vec<Vec<u8>>) {
