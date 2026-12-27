@@ -453,8 +453,13 @@ pub(super) fn apply_zone(
         added(tx, &name, now)?;
     }
     // ADD and UPDATE both upsert. Timers of 0 never overwrite stored values,
-    // and the serial never moves backwards.
-    let mut set = vec!["serial = MAX(serial, excluded.serial)".to_string()];
+    // and the serial never moves backwards. In serial arithmetic (RFC 1982)
+    // it wraps from its highest value to 0, as xfr::serial_newer has it.
+    let mut set = vec![
+        "serial = CASE WHEN ((excluded.serial - serial) & 4294967295) BETWEEN 1 AND 2147483647
+             THEN excluded.serial ELSE serial END"
+            .to_string(),
+    ];
     for (col, v) in [
         ("refresh", z.refresh),
         ("retry", z.retry),

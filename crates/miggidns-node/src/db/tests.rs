@@ -183,6 +183,28 @@ fn snapshot_replaces_everything_and_updates_apply() {
     });
 }
 
+/// A serial that wraps around moves forwards, as secondaries see it.
+#[test]
+fn serials_wrap() {
+    let d = temp();
+    let mut a = applier(&d, Some(DEPLOYED));
+    a.apply(&snapshot(vec![zone("example.com", u32::MAX - 1, vec![])]))
+        .unwrap();
+    for (sent, stored) in [
+        (u32::MAX, u32::MAX),
+        (0, 0),
+        (u32::MAX, 0),
+        (2026122700, 2026122700),
+        (2026122699, 2026122700),
+        (4026122700, 4026122700),
+        (5, 5),
+    ] {
+        a.apply(&update(vec![zone("example.com", sent, vec![])]))
+            .unwrap();
+        assert_eq!(dump(&a), format!("zone example.com {stored}"), "{sent}");
+    }
+}
+
 #[test]
 fn timers_kept_on_zero() {
     let d = temp();
