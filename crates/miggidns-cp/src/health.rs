@@ -475,9 +475,11 @@ impl View {
     /// not when it was reported (a node whose checks stalled may keep
     /// sending its last view), and never later than the report, give or
     /// take [`CLOCK_SLACK`] of the node's clock. `None` without a check.
+    /// The node chooses the check time, up to the last one there is, so
+    /// adding to it must not overflow.
     fn seen_at(&self) -> Option<OffsetDateTime> {
         self.checked_at
-            .map(|checked| (checked + CLOCK_SLACK).min(self.reported_at))
+            .map(|checked| checked.saturating_add(CLOCK_SLACK).min(self.reported_at))
     }
 }
 
@@ -1766,6 +1768,21 @@ mod tests {
         };
         assert_eq!(behind.seen_at(), Some(NOW - s(85)));
         assert_eq!(decide(&[behind], 30, None, NOW), decision(false, 0, 1));
+    }
+
+    /// The check time is the node's to choose: the latest one a report can
+    /// carry must not overflow, as a panic stops the control plane.
+    #[test]
+    fn the_latest_check_time_counts_as_reported() {
+        let last = OffsetDateTime::from_unix_timestamp(253_402_300_799).unwrap();
+        assert!(OffsetDateTime::from_unix_timestamp(last.unix_timestamp() + 1).is_err());
+        let v = View {
+            healthy: false,
+            checked_at: Some(last),
+            reported_at: NOW,
+        };
+        assert_eq!(v.seen_at(), Some(NOW));
+        assert_eq!(decide(&[v], 30, None, NOW), decision(false, 0, 1));
     }
 
     #[test]
