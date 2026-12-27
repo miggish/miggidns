@@ -881,6 +881,9 @@ struct Case {
     added: &'static [&'static str],
 }
 
+/// The type number of stored ALIAS records.
+const ALIAS: u16 = 65401;
+
 /// The records every case starts from, all with TTL 300.
 const SEMANTICS_ZONE: &[(&str, ApiType, &str)] = &[
     ("@", ApiType::Txt, "google-site-verification=abc"),
@@ -890,6 +893,8 @@ const SEMANTICS_ZONE: &[(&str, ApiType, &str)] = &[
     ("@", ApiType::Caa, "0 issue \"letsencrypt.org\""),
     ("_acme", ApiType::Txt, "\"token one\""),
     ("_acme", ApiType::Txt, "\"token \" \"two\""),
+    ("alias", ApiType::Alias, "target.example.net."),
+    ("alias", ApiType::Txt, "next to it"),
 ];
 
 fn cases(z: &str) -> Vec<Case> {
@@ -942,6 +947,33 @@ fn cases(z: &str) -> Vec<Case> {
                 "@ MX 300 10 old.example.com.",
                 "@ CAA 300 0 issue \"letsencrypt.org\"",
             ],
+            added: &[],
+        },
+        Case {
+            name: "deleting a name with an ALIAS refuses the whole update",
+            prereqs: vec![],
+            updates: vec![
+                delete_rrset(&at("www.{z}."), RecordType::A),
+                delete_rrset(&at("alias.{z}."), RecordType::ANY),
+            ],
+            rcode: "REFUSED",
+            gone: &[],
+            added: &[],
+        },
+        Case {
+            name: "deleting the ALIAS by its type is refused",
+            prereqs: vec![],
+            updates: vec![delete_rrset(&at("alias.{z}."), RecordType::Unknown(ALIAS))],
+            rcode: "REFUSED",
+            gone: &[],
+            added: &[],
+        },
+        Case {
+            name: "other records next to an ALIAS can be deleted",
+            prereqs: vec![],
+            updates: vec![delete_rrset(&at("alias.{z}."), RecordType::TXT)],
+            rcode: "NOERROR",
+            gone: &["alias TXT 300 next to it"],
             added: &[],
         },
         Case {

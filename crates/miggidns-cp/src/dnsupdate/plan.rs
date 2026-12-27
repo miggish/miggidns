@@ -314,17 +314,21 @@ fn prescan(zone: &str, m: &Message<'_>) -> Result<(), u16> {
 }
 
 /// Applies the update section in order. A record type the zones cannot
-/// hold refuses the whole update.
+/// hold refuses the whole update, and so does anything that would change an
+/// ALIAS: clients cannot see one, as it has no wire format.
 fn apply(s: &mut ZoneState, m: &Message<'_>) -> Result<(), u16> {
     for rr in &m.authorities {
         let name = owner(&s.zone, &rr.name).unwrap_or_default();
         let t = rr.rtype;
+        if t == TYPE_ALIAS {
+            return Err(rcode::REFUSED);
+        }
         match rr.class {
             CLASS_IN => {
                 if protected(&name, t) {
                     continue;
                 }
-                if !record::is_record_type(t) || t == TYPE_ALIAS {
+                if !record::is_record_type(t) {
                     return Err(rcode::REFUSED);
                 }
                 let data = data_of(m, rr).map_err(|_| rcode::REFUSED)?;
@@ -332,7 +336,11 @@ fn apply(s: &mut ZoneState, m: &Message<'_>) -> Result<(), u16> {
             }
             CLASS_ANY => {
                 for i in s.at(&name, t) {
-                    if !protected(&name, s.entries[i].rec.rtype as u16) {
+                    let et = s.entries[i].rec.rtype as u16;
+                    if et == TYPE_ALIAS {
+                        return Err(rcode::REFUSED);
+                    }
+                    if !protected(&name, et) {
                         s.entries[i].removed = true;
                     }
                 }

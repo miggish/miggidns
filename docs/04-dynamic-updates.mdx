@@ -177,7 +177,8 @@ the zone's CAA records. With CAA records set, one of them must allow Let's Encry
 - Only records in the zones listed on the key. An update for another zone gets `NOTAUTH`.
 - Not the SOA, and not the NS records at the apex: an update leaves those alone, as RFC 2136
   says.
-- Not `ALIAS` records, which have no wire format. Change them through the API.
+- Not `ALIAS` records, which have no wire format. An update that deletes everything at a name
+  with one is refused too. Change them through the API.
 - Several TXT records can live at one name. The challenges for `example.com` and
   `*.example.com` both use `_acme-challenge.example.com`, and deleting one by its value keeps
   the other.
