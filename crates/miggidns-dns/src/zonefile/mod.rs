@@ -153,7 +153,8 @@ pub fn parse(zone: &str, text: &str, limits: Limits) -> Result<ParsedZone, Vec<L
 /// The stored form of `data`, record data of type `t` in any spelling the
 /// API takes: the form records from dynamic updates are stored in
 /// ([`stored::from_wire`]). Names keep their case and get a trailing dot;
-/// TXT strings are joined into one, with `\"`, `\\` and `\DDD` escapes.
+/// TXT strings are joined into one, with `\"`, `\\` and `\DDD` escapes, and
+/// in quotes when that is empty or only spaces.
 /// Records imported from a zone file have their data in this form; compare
 /// stored records with [`record::same_data`] or after this function.
 pub fn canonical_data(t: u16, data: &str) -> Result<String, String> {

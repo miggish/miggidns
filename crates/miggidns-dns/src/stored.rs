@@ -10,7 +10,8 @@
 //! - TXT strings joined into one, `"` and `\` escaped with a backslash and
 //!   other bytes outside printable ASCII as `\DDD`: the nodes serve TXT data in
 //!   255-byte strings, so a DKIM key split into several strings comes back the
-//!   same;
+//!   same. Text that is empty or only spaces is in quotes, as the checks take
+//!   it only so;
 //! - TLSA digests in lower case, SSHFP fingerprints in upper case;
 //! - CAA as `<flag> <tag> "<value>"`;
 //! - SVCB and HTTPS as `<priority> <target>` and `key="value"` per parameter.
@@ -81,6 +82,10 @@ pub fn from_wire(msg: &[u8], t: u16, rdata: (usize, usize)) -> Result<String, St
                     }
                 }
                 i += 1 + l;
+            }
+            // Blank text counts as no data, except in quotes.
+            if len > 0 && out.trim().is_empty() {
+                out = format!("\"{out}\"");
             }
             Ok(out)
         }
@@ -385,6 +390,8 @@ mod tests {
                 r#"v=DKIM1; k=a\""#,
             ),
             (rtype::TXT, b"\x02a\x01".to_vec(), r"a\001"),
+            (rtype::TXT, b"\0".to_vec(), r#""""#),
+            (rtype::TXT, b"\x01 \0\x01 ".to_vec(), r#""  ""#),
         ] {
             assert_eq!(text(t, &rd), want, "{}", record::type_name(t));
         }

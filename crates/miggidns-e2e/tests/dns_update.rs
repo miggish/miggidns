@@ -929,6 +929,14 @@ fn cases(z: &str) -> Vec<Case> {
             added: &[],
         },
         Case {
+            name: "an empty TXT record is added",
+            prereqs: vec![],
+            updates: vec![rr(&at("empty.{z}. 300 IN TXT \"\""))],
+            rcode: "NOERROR",
+            gone: &[],
+            added: &["empty TXT 300 \"\""],
+        },
+        Case {
             name: "delete one record by data, other spelling",
             prereqs: vec![],
             updates: vec![delete_rr(&at("{z}. 0 IN CAA 0 issue letsencrypt.org"))],

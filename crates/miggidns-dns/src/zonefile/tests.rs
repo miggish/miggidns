@@ -643,6 +643,7 @@ fn canonical_spellings() {
         (rtype::MX, "10 mail.example.com", "10 mail.example.com."),
         (TYPE_ALIAS, "app.example.net", "app.example.net."),
         (rtype::TXT, "\"a\" \"b\"", "ab"),
+        (rtype::TXT, "\"\"", "\"\""),
         (rtype::CAA, "0 issue x", "0 issue \"x\""),
     ] {
         assert_eq!(canonical_data(t, data).as_deref(), Ok(want));

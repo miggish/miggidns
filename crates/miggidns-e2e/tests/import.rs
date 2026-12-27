@@ -76,6 +76,7 @@ fn every_type() -> Vec<NewRecord> {
             "0 5 5060 sip.example.net.",
         ),
         record("long", RecordType::Txt, 300, &long_txt),
+        record("empty", RecordType::Txt, 300, "\"\""),
         record(
             "_443._tcp",
             RecordType::Tlsa,
