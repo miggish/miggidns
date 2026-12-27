@@ -786,6 +786,7 @@ async fn check(s: &Scheduler, zone_id: &str, lease: OffsetDateTime) -> Result<()
     let mut budget = None;
     let found = ask(s, &zone, &sec, &mut budget).await;
     let account = zone.account_id.clone();
+    let timers = sec.timers;
     let run = Run {
         zone_id: zone_id.to_string(),
         account: account.clone(),
@@ -804,11 +805,22 @@ async fn check(s: &Scheduler, zone_id: &str, lease: OffsetDateTime) -> Result<()
     drop(budget);
     if settled.is_err() {
         // Not settled: its claim ends, so that the zone is not stuck until
-        // the lease runs out.
+        // the lease runs out. Checked again after the retry time, as after
+        // any failure: what could not be stored would be transferred over
+        // and over.
+        let now = now_micros();
         s.db.execute_raw(statement(
-            "UPDATE zone_secondaries SET claimed_until = NULL
+            "UPDATE zone_secondaries SET claimed_until = NULL,
+                 next_check_at = CASE WHEN notified_at >= $3 THEN LEAST($5, $4) ELSE $4 END
              WHERE zone_id = $1 AND claimed_until = $2",
-            [zone_id.into(), lease.into()],
+            [
+                zone_id.into(),
+                lease.into(),
+                started.into(),
+                (now + secs(timers.retry)).into(),
+                // A NOTIFY (or refresh) during the check: again soon.
+                notify_due(now, Some(now), s.transfers.config.notify_floor()).into(),
+            ],
         ))
         .await?;
     }

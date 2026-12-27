@@ -595,6 +595,42 @@ async fn transfers_from_primaries() {
     assert_eq!(page.entries.len(), 6, "{:?}", page.entries);
 }
 
+/// A transfer the database does not store is not asked for again before the
+/// retry time; a refresh asks at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn unsaved_transfers_wait_for_the_retry() {
+    let db = TestDb::new().await;
+    let cp = start_cp(&db).await;
+    let instance = Instance::set_up(&cp).await;
+    let (client, account) = (&instance.admin.client, &instance.account.id);
+    let sql = db.client().await;
+    sql.batch_execute(
+        "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$;
+         CREATE TRIGGER refuse BEFORE INSERT ON records
+             FOR EACH ROW EXECUTE FUNCTION refuse();",
+    )
+    .await
+    .unwrap();
+    let primary = Primary::start("sec.example.", 100, &strs(&version(1))).await;
+    create_secondary(client, account, &primary, None).await;
+
+    // The scheduler looks for due zones every 200 ms.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let log = primary.take_log();
+    let transfers = log.iter().filter(|q| q.starts_with("AXFR")).count();
+    assert_eq!(transfers, 1, "{log:?}");
+
+    sql.batch_execute("DROP TRIGGER refuse ON records")
+        .await
+        .unwrap();
+    client.refresh_zone_secondary(account, ZONE).await.unwrap();
+    wait_secondary(client, account, ZONE, "the transfer", |s| {
+        s.primary_serial == Some(100)
+    })
+    .await;
+}
+
 /// Sends a NOTIFY for sec.example at `serial` to `server` from `from`;
 /// the answer's rcode.
 async fn send_notify(server: SocketAddr, from: [u8; 4], serial: u32) -> String {
