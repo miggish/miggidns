@@ -1,14 +1,16 @@
 //! The control plane's HTTP and gRPC ports under abuse from the outside:
 //! connections that send half a request or nothing at all, more connections
 //! than it takes, from one source or from all, and gRPC calls announcing
-//! huge messages without a client certificate. None of these connections
+//! huge messages without a client certificate, or reports with very many
+//! zones with one. None of these connections
 //! may stay open for good: some thousand of them would use up the process's
 //! file descriptors (API, gRPC and update listener alike). The control plane's
 //! own ports only. The gRPC tests use `openssl s_client` as a TLS client.
 
 use std::time::{Duration, Instant};
 
-use miggidns_e2e::{ControlPlane, Instance, Options, TestDb};
+use miggidns_api::types::{NewSetupKey, NewZone, StatsRange};
+use miggidns_e2e::{ControlPlane, Instance, Node, Options, TestDb};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -389,6 +391,7 @@ const RST_STREAM: u8 = 3;
 const SETTINGS: u8 = 4;
 const PING: u8 = 6;
 const END_STREAM: u8 = 1;
+const ACK: u8 = 1;
 const END_HEADERS: u8 = 4;
 
 /// The client preface and empty settings.
@@ -452,8 +455,8 @@ fn grpc_headers(method: &str) -> Vec<u8> {
     block
 }
 
-/// A TLS client without a certificate (`openssl s_client`): what is written
-/// to it goes over the connection, what comes back is read from it.
+/// A TLS client (`openssl s_client`): what is written to it goes over the
+/// connection, what comes back is read from it.
 struct TlsClient {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
@@ -462,10 +465,17 @@ struct TlsClient {
 }
 
 impl TlsClient {
+    /// Without a certificate.
     async fn connect(port: u16) -> TlsClient {
+        TlsClient::connect_with(port, &[]).await
+    }
+
+    /// With more arguments for `openssl s_client`.
+    async fn connect_with(port: u16, args: &[&std::ffi::OsStr]) -> TlsClient {
         let mut child = tokio::process::Command::new("openssl")
             .args(["s_client", "-quiet", "-alpn", "h2", "-connect"])
             .arg(format!("127.0.0.1:{port}"))
+            .args(args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -554,6 +564,106 @@ async fn big_grpc_requests_are_refused() {
             None => panic!("the call was not refused: the server waits for 10 MB"),
         }
     }
+}
+
+/// A protobuf field of bytes.
+fn push_bytes(out: &mut Vec<u8>, field: u8, bytes: &[u8]) {
+    out.push(field << 3 | 2);
+    push_varint(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+fn push_varint(out: &mut Vec<u8>, mut n: u64) {
+    while n >= 0x80 {
+        out.push(n as u8 | 0x80);
+        n >>= 7;
+    }
+    out.push(n as u8);
+}
+
+/// A node's report with more zones than a statement takes parameters
+/// (65535) is stored.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stats_report_with_very_many_zones_is_stored() {
+    let db = TestDb::new().await;
+    let cp = ControlPlane::start(&db).await;
+    let instance = Instance::set_up(&cp).await;
+    let (client, account) = (&instance.admin.client, &instance.account.id);
+    let zone = NewZone {
+        name: "example.com".into(),
+    };
+    client.create_zone(account, &zone).await.unwrap();
+    let key = NewSetupKey {
+        name: "e2e".into(),
+        ..NewSetupKey::default()
+    };
+    let key = client.create_setup_key(account, &key).await.unwrap();
+    let node = Node::new();
+    node.register(&key.join_token, "rs1");
+
+    // A StatsReport (dns.proto) of the last minute.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut bucket = vec![1 << 3];
+    push_varint(&mut bucket, now / 60 * 60 - 60);
+    for i in 0..70_000 {
+        let mut zone = Vec::new();
+        push_bytes(&mut zone, 1, format!("{i:x}").as_bytes());
+        push_bytes(&mut bucket, 2, &zone);
+    }
+    let mut zone = Vec::new();
+    push_bytes(&mut zone, 1, b"example.com");
+    // 7 queries, all answered.
+    zone.extend([2 << 3, 7, 3 << 3, 7]);
+    push_bytes(&mut bucket, 2, &zone);
+    let mut report = Vec::new();
+    push_bytes(&mut report, 1, node.id().as_bytes());
+    push_bytes(&mut report, 2, &bucket);
+
+    let mut message = vec![0];
+    message.extend_from_slice(&(report.len() as u32).to_be_bytes());
+    message.extend(report);
+    let identity = node.dir().join("identity.pem");
+    let identity = identity.as_os_str();
+    let mut client_h2 = TlsClient::connect_with(
+        grpc_port(&cp),
+        &["-cert".as_ref(), identity, "-key".as_ref(), identity],
+    )
+    .await;
+    client_h2.send(&h2_preface()).await;
+    assert!(client_h2.served_within(Duration::from_secs(5)).await);
+    // The server's window of 1 MiB counts once its settings are acknowledged.
+    let mut out = frame(SETTINGS, ACK, 0, &[]);
+    out.extend(frame(HEADERS, END_HEADERS, 1, &grpc_headers("ReportStats")));
+    // In frames of the default size.
+    let mut parts = message.chunks(16_384).peekable();
+    while let Some(part) = parts.next() {
+        let flags = if parts.peek().is_none() {
+            END_STREAM
+        } else {
+            0
+        };
+        out.extend(frame(DATA, flags, 1, part));
+    }
+    client_h2.send(&out).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match client_h2.frame(left).await {
+            Some(Some((HEADERS, flags, 1))) if flags & END_STREAM != 0 => break,
+            Some(Some((kind, ..))) => assert_ne!(kind, RST_STREAM, "{}", cp.log()),
+            other => panic!("no answer: {other:?}\n{}", cp.log()),
+        }
+    }
+    let log = cp.log();
+    assert!(!log.contains("failed to store query stats"), "{log}");
+    let stats = client
+        .zone_stats(account, "example.com", StatsRange::default())
+        .await
+        .unwrap();
+    assert_eq!(stats.totals.counts.queries, 7, "{:?}", stats.totals);
 }
 
 /// A connection without a client certificate (only Register needs none)

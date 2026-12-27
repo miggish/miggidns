@@ -274,11 +274,13 @@ pub async fn record(
     }
 
     let mut zone_ids: HashMap<String, String> = HashMap::new();
-    if !names.is_empty() {
+    let names: Vec<String> = names.into_iter().collect();
+    // Bounded statements: Postgres takes at most 65535 parameters.
+    for chunk in names.chunks(10_000) {
         for r in zone_pool::Entity::find()
             .filter(zone_pool::Column::PoolId.eq(node.pool_id.as_str()))
             .filter(zone_pool::Column::State.eq(zone_pool::ACTIVE))
-            .filter(zone_pool::Column::ZoneName.is_in(names))
+            .filter(zone_pool::Column::ZoneName.is_in(chunk.iter().map(String::as_str)))
             .all(db)
             .await?
         {
