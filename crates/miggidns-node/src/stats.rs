@@ -12,6 +12,7 @@ use crate::{
     pb::control_plane_service_client::ControlPlaneServiceClient,
     wire::{rcode, rtype},
 };
+use prost::Message;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -423,6 +424,17 @@ fn bucket(minute: i64, c: Counts) -> pb::StatsBucket {
 /// dropped.
 pub const MAX_PENDING_MINUTES: usize = 60;
 
+/// How large a report may get by adding another minute. The control plane
+/// takes 10 MiB; smaller ones are stored well within REPORT_TIMEOUT.
+const REPORT_BYTES: usize = 4 << 20;
+/// How large one minute's bucket may be, below what the control plane takes.
+const BUCKET_BYTES: usize = 8 << 20;
+/// More than a histogram adds to a bucket's node counters.
+const NODE_GROWTH: usize = 1024;
+
+/// How long a minute's reports may take together.
+const REPORT_TIMEOUT: Duration = Duration::from_secs(10);
+
 fn unix_now() -> Duration {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -439,7 +451,7 @@ const STOP_REPORT_TIMEOUT: Duration = Duration::from_secs(2);
 /// skips buckets for minutes up to the last one it stored, and the process
 /// that serves on after a handover reports that minute.
 pub async fn report(
-    mut cp: ControlPlaneServiceClient<Channel>,
+    cp: ControlPlaneServiceClient<Channel>,
     node_id: String,
     stats: Arc<Stats>,
     mut stop: watch::Receiver<bool>,
@@ -467,6 +479,12 @@ pub async fn report(
         if !stopping {
             let minute = (unix_now().as_secs() / 60 * 60) as i64 - 60;
             collect(&mut pending, minute, stats.take());
+            if let Some(b) = pending.back_mut() {
+                let left_out = fit(b, BUCKET_BYTES);
+                if left_out > 0 {
+                    warn!(node_id = %node_id, zones = left_out, "Query stats of a minute too large to send; leaving out the zones with the fewest queries");
+                }
+            }
         }
         while pending.len() > MAX_PENDING_MINUTES {
             pending.pop_front();
@@ -478,27 +496,25 @@ pub async fn report(
             }
             continue;
         }
-        let req = pb::StatsReport {
-            node_id: node_id.clone(),
-            buckets: pending.iter().cloned().collect(),
-        };
         let timeout = if stopping {
             STOP_REPORT_TIMEOUT
         } else {
-            Duration::from_secs(10)
+            REPORT_TIMEOUT
         };
-        match tokio::time::timeout(timeout, cp.report_stats(req)).await {
-            Ok(Ok(_)) => pending.clear(),
-            Ok(Err(e)) if e.code() == tonic::Code::Unimplemented => {
+        let sent = send(&mut pending, &node_id, timeout, |req| {
+            let mut cp = cp.clone();
+            async move { cp.report_stats(req).await.map(drop) }
+        })
+        .await;
+        match sent {
+            Ok(()) => {}
+            Err(e) if e.code() == tonic::Code::Unimplemented => {
                 info!(node_id = %node_id, "Control plane does not take query stats; not reporting them until restart");
                 unsupported = true;
                 pending.clear();
             }
-            Ok(Err(e)) => {
+            Err(e) => {
                 debug!(node_id = %node_id, err = %e, buckets = pending.len(), "Query stats not sent; retrying next minute")
-            }
-            Err(_) => {
-                debug!(node_id = %node_id, buckets = pending.len(), "Query stats not sent: timeout; retrying next minute")
             }
         }
         if stopping {
@@ -508,6 +524,73 @@ pub async fn report(
             return;
         }
     }
+}
+
+/// Sends the buckets, oldest first, in as many reports as they need, and
+/// removes the acknowledged ones. Ends at the first report that fails, or
+/// when all of them together took `timeout`.
+async fn send<F>(
+    pending: &mut VecDeque<pb::StatsBucket>,
+    node_id: &str,
+    timeout: Duration,
+    mut report: impl FnMut(pb::StatsReport) -> F,
+) -> Result<(), tonic::Status>
+where
+    F: Future<Output = Result<(), tonic::Status>>,
+{
+    let deadline = tokio::time::Instant::now() + timeout;
+    while !pending.is_empty() {
+        let n = next_report(pending);
+        let req = pb::StatsReport {
+            node_id: node_id.to_string(),
+            buckets: pending.iter().take(n).cloned().collect(),
+        };
+        tokio::time::timeout_at(deadline, report(req))
+            .await
+            .unwrap_or_else(|_| Err(tonic::Status::deadline_exceeded("timeout")))?;
+        pending.drain(..n);
+    }
+    Ok(())
+}
+
+/// How many of the oldest buckets the next report takes: up to
+/// REPORT_BYTES, and one at least.
+fn next_report(pending: &VecDeque<pb::StatsBucket>) -> usize {
+    let mut bytes = 0;
+    pending
+        .iter()
+        .take_while(|b| {
+            bytes += b.encoded_len();
+            bytes <= REPORT_BYTES
+        })
+        .count()
+        .max(1)
+}
+
+/// Leaves out the zones with the fewest queries of a bucket over `max`
+/// bytes until it fits, and returns how many went. A minute cannot be split:
+/// the control plane takes each only once. The answer times of those zones
+/// go to the node's own, so that the node's stay complete.
+fn fit(b: &mut pb::StatsBucket, max: usize) -> usize {
+    let mut bytes = b.encoded_len();
+    if bytes <= max {
+        return 0;
+    }
+    // The node's counters may grow by the histogram.
+    let max = max.saturating_sub(NODE_GROWTH);
+    b.zones.sort_by_key(|z| std::cmp::Reverse(z.queries));
+    let mut left_out = 0;
+    while bytes > max
+        && let Some(z) = b.zones.pop()
+    {
+        // The entry's tag and length take 2 bytes at least.
+        bytes -= z.encoded_len() + 2;
+        let node = b.node.get_or_insert_with(Default::default);
+        add_times_pb(&mut node.answer_time, &z.answer_time);
+        left_out += 1;
+    }
+    b.zones.sort_by(|a, b| a.zone.cmp(&b.zone));
+    left_out
 }
 
 /// Adds a minute's counts to the buckets to send.
@@ -724,5 +807,86 @@ mod tests {
         );
         let n = dst.node.unwrap();
         assert_eq!((n.formerr, n.answer_time.clone()), (1, vec![0, 1]));
+    }
+
+    /// A bucket of `zones` zones, each with more queries than the one before.
+    fn many_zones(minute: i64, zones: usize) -> pb::StatsBucket {
+        pb::StatsBucket {
+            minute,
+            zones: (0..zones)
+                .map(|i| pb::ZoneStats {
+                    zone: format!("zone-{i:06}.example.com"),
+                    queries: 1 + i as u64,
+                    answer_time: vec![1; 24],
+                    ..pb::ZoneStats::default()
+                })
+                .collect(),
+            node: None,
+        }
+    }
+
+    /// What the control plane takes in one message.
+    const CONTROL_PLANE_LIMIT: usize = 10 << 20;
+
+    /// A backlog larger than one message goes in several, oldest first;
+    /// what a failure leaves goes with the next minute.
+    #[tokio::test]
+    async fn a_large_backlog_is_sent_in_parts() {
+        use std::future::ready;
+        let mut pending: VecDeque<_> = (1..=60).map(|m| many_zones(m * 60, 4000)).collect();
+        let total: usize = pending.iter().map(|b| b.encoded_len()).sum();
+        assert!(total > CONTROL_PLANE_LIMIT, "{total}");
+        let (mut stored, mut calls) = (Vec::new(), 0);
+        let mut control_plane = |req: pb::StatsReport| {
+            calls += 1;
+            assert_eq!(req.node_id, "n1");
+            if req.encoded_len() > CONTROL_PLANE_LIMIT {
+                return ready(Err(tonic::Status::out_of_range("message too large")));
+            }
+            if calls == 2 {
+                return ready(Err(tonic::Status::unavailable("restarting")));
+            }
+            stored.extend(req.buckets.iter().map(|b| b.minute));
+            ready(Ok(()))
+        };
+        let timeout = Duration::from_secs(10);
+        let e = send(&mut pending, "n1", timeout, &mut control_plane).await;
+        assert_eq!(e.unwrap_err().code(), tonic::Code::Unavailable);
+        assert!((1..60).contains(&pending.len()), "{}", pending.len());
+        send(&mut pending, "n1", timeout, &mut control_plane)
+            .await
+            .unwrap();
+        assert!(pending.is_empty());
+        assert_eq!(stored, (1..=60).map(|m| m * 60).collect::<Vec<_>>());
+    }
+
+    /// All reports of a minute share one timeout.
+    #[tokio::test]
+    async fn sending_ends_with_the_timeout() {
+        let mut pending: VecDeque<_> = (1..=60).map(|m| many_zones(m * 60, 4000)).collect();
+        let start = tokio::time::Instant::now();
+        let e = send(&mut pending, "n1", Duration::from_millis(250), async |_| {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            Ok(())
+        })
+        .await;
+        assert_eq!(e.unwrap_err().code(), tonic::Code::DeadlineExceeded);
+        assert!(start.elapsed() >= Duration::from_millis(250));
+        assert!((1..60).contains(&pending.len()), "{}", pending.len());
+    }
+
+    /// One minute over the limit keeps its busiest zones and every answer
+    /// time.
+    #[test]
+    fn a_bucket_too_large_keeps_the_busiest_zones() {
+        let mut b = many_zones(60, 1000);
+        assert_eq!(fit(&mut b, BUCKET_BYTES), 0);
+        let left_out = fit(&mut b, 20_000);
+        assert!(b.encoded_len() <= 20_000, "{}", b.encoded_len());
+        assert_eq!(b.zones.len() + left_out, 1000);
+        assert!(b.zones.len() > 200, "{}", b.zones.len());
+        assert!(b.zones.iter().all(|z| z.queries > left_out as u64));
+        assert!(b.zones.is_sorted_by(|a, b| a.zone < b.zone));
+        assert_eq!(b.node.unwrap().answer_time, vec![left_out as u64; 24]);
     }
 }
