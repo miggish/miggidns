@@ -247,4 +247,28 @@ async fn stats_api() {
             assert!(body.contains(message), "{path}: {body}");
         }
     }
+
+    // Two nodes' counts whose sum is no BIGINT: capped, not an error.
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    db.client()
+        .await
+        .execute(
+            "INSERT INTO zone_stats_hours (zone_id, hour, node_id, queries, answer_t03)
+             SELECT z.id, $1, n, 9223372036854775807, 9223372036854775807
+             FROM zones z, unnest(ARRAY['n1', 'n2']) n",
+            &[&(now / 3600 * 3600)],
+        )
+        .await
+        .unwrap();
+    let range = || StatsRange {
+        step: Some(3600),
+        ..StatsRange::default()
+    };
+    let max = i64::MAX as u64;
+    let huge = client.account_stats(account, range()).await.unwrap();
+    assert_eq!(huge.totals.counts.queries, max);
+    assert_eq!(huge.locations[0].queries, max);
+    assert_eq!(huge.zones.unwrap()[0].queries, max);
+    let all = instance.instance_admin.instance_stats(range()).await;
+    assert_eq!(all.unwrap().series[0].counts.queries, max);
 }

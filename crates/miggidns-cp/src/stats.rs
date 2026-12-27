@@ -166,17 +166,29 @@ static NODE_COLUMNS: LazyLock<Vec<String>> = LazyLock::new(|| {
     cols
 });
 
+/// The most one counter of a node takes for a minute: as bytes, 580 Gbit/s.
+/// A report may hold any number, and one that is not capped would turn
+/// negative or keep the sums of a zone's other nodes from being stored, as
+/// they do not fit a BIGINT.
+const MAX_COUNT: i64 = 1 << 42;
+
+/// Adds a reported count to a counter, up to [`MAX_COUNT`].
+fn add_count(counter: &mut i64, count: u64) {
+    let count = i64::try_from(count).unwrap_or(i64::MAX);
+    *counter = counter.saturating_add(count).min(MAX_COUNT);
+}
+
 /// Adds reported histogram counts at `at`; counts past the last bucket (from
 /// a node with more buckets) go to the last.
 fn add_times(row: &mut [i64], at: usize, counts: &[u64]) {
     for (i, c) in counts.iter().enumerate() {
-        row[at + i.min(TIME_BUCKETS - 1)] += *c as i64;
+        add_count(&mut row[at + i.min(TIME_BUCKETS - 1)], *c);
     }
 }
 
 fn add(a: &mut [i64], b: &[i64]) {
     for (x, y) in a.iter_mut().zip(b) {
-        *x += y;
+        *x = x.saturating_add(*y);
     }
 }
 
@@ -189,20 +201,20 @@ fn zone_counters(z: &pb::ZoneStats) -> Vec<i64> {
     .into_iter()
     .enumerate()
     {
-        c[i] = v as i64;
+        add_count(&mut c[i], v);
     }
-    c[q::TCP] = z.tcp as i64;
-    c[q::DNSSEC_OK] = z.dnssec_ok as i64;
-    c[q::TRUNCATED] = z.truncated as i64;
-    c[q::BYTES_IN] = z.bytes_in as i64;
-    c[q::BYTES_OUT] = z.bytes_out as i64;
+    add_count(&mut c[q::TCP], z.tcp);
+    add_count(&mut c[q::DNSSEC_OK], z.dnssec_ok);
+    add_count(&mut c[q::TRUNCATED], z.truncated);
+    add_count(&mut c[q::BYTES_IN], z.bytes_in);
+    add_count(&mut c[q::BYTES_OUT], z.bytes_out);
     add_times(&mut c, q::ANSWER_TIME, &z.answer_time);
     for (t, count) in &z.qtypes {
         let i = QTYPES
             .iter()
             .position(|(code, _, _)| code == t && *t != 0)
             .unwrap_or(QTYPES.len() - 1);
-        c[q::QTYPES + i] += *count as i64;
+        add_count(&mut c[q::QTYPES + i], *count);
     }
     c
 }
@@ -311,7 +323,7 @@ pub async fn record(
                 .into_iter()
                 .enumerate()
                 {
-                    c[i] = v as i64;
+                    add_count(&mut c[i], v);
                 }
                 add_times(&mut c, n::ANSWER_TIME, &ns.answer_time);
                 add_times(&mut c, n::UPDATE_FORWARD_TIME, &ns.update_forward_time);
@@ -548,7 +560,7 @@ fn leading_number(s: &str) -> Option<i64> {
 /// on a log scale; one in the last bucket, which has no upper bound, reads
 /// as that bucket's lower bound (about 2.15 s).
 fn latency(counts: &[i64]) -> Option<Latency> {
-    let total: i64 = counts.iter().sum();
+    let total = counts.iter().fold(0i64, |sum, &n| sum.saturating_add(n));
     if total == 0 {
         return None;
     }
@@ -556,8 +568,8 @@ fn latency(counts: &[i64]) -> Option<Latency> {
         let rank = p * total as f64;
         let mut below = 0i64;
         for (i, &n) in counts.iter().enumerate() {
-            if n == 0 || ((below + n) as f64) < rank {
-                below += n;
+            if n == 0 || (below.saturating_add(n) as f64) < rank {
+                below = below.saturating_add(n);
                 continue;
             }
             let frac = (rank - below as f64) / n as f64;
@@ -594,10 +606,10 @@ fn counts(c: &[i64]) -> StatsCounts {
     }
 }
 
-/// `SUM(c) AS c` for each column.
+/// `SUM(c) AS c` for each column, at most the largest BIGINT.
 fn sums(cols: &[String]) -> String {
     cols.iter()
-        .map(|c| format!("SUM({c})::bigint AS {c}"))
+        .map(|c| format!("LEAST(SUM({c}), {})::bigint AS {c}", i64::MAX))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -785,8 +797,9 @@ pub async fn account(
         .db
         .query_all_raw(raw(
             format!(
-                "SELECT zone_id, SUM(queries)::bigint AS queries FROM {table}
-                 WHERE {zones_in} AND {col} >= $1 AND {col} < $2 GROUP BY zone_id"
+                "SELECT zone_id, {} FROM {table}
+                 WHERE {zones_in} AND {col} >= $1 AND {col} < $2 GROUP BY zone_id",
+                sums(&["queries".to_string()])
             ),
             values,
         ))
@@ -991,6 +1004,30 @@ mod tests {
         assert_eq!(c[q::QTYPES + 1], 1, "AAAA");
         assert_eq!(c[q::QTYPES + 15], 1, "other");
         assert_eq!(c[q::ANSWER_TIME + 23], 2, "past the last bucket");
+    }
+
+    /// Counts no node can have reach neither a negative number nor the end
+    /// of a BIGINT, however often they are given.
+    #[test]
+    fn counters_are_capped() {
+        let huge = pb::ZoneStats {
+            zone: "example.com".into(),
+            queries: u64::MAX,
+            bytes_out: i64::MAX as u64 + 1,
+            qtypes: [(1, u64::MAX), (99, u64::MAX), (98, u64::MAX)].into(),
+            answer_time: vec![u64::MAX; 100],
+            ..pb::ZoneStats::default()
+        };
+        let mut c = zone_counters(&huge);
+        assert!(c.iter().all(|n| (0..=MAX_COUNT).contains(n)), "{c:?}");
+        assert_eq!(c[q::BYTES_OUT], MAX_COUNT);
+        assert_eq!(c[q::QTYPES + 15], MAX_COUNT);
+        assert_eq!(c[q::ANSWER_TIME + 23], MAX_COUNT);
+        let mut sum = vec![i64::MAX - 1; c.len()];
+        add(&mut sum, &c);
+        assert_eq!(sum[q::QUERIES], i64::MAX);
+        c.fill(i64::MAX);
+        assert_eq!(latency(&c[..TIME_BUCKETS]).unwrap().count, i64::MAX as u64);
     }
 
     #[test]
