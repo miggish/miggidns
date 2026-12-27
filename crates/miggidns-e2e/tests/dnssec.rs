@@ -165,21 +165,26 @@ async fn dnssec() {
         .create_zone(account, &NewZone { name: ZONE.into() })
         .await
         .unwrap();
-    client
-        .create_record(
-            account,
-            ZONE,
-            &NewRecord {
-                name: "www".into(),
-                record_type: ApiType::A,
-                ttl: 60,
-                data: "192.0.2.1".into(),
-                weight: 0,
-                health_check: None,
-            },
-        )
-        .await
-        .unwrap();
+    for (name, record_type, data) in [
+        ("www", ApiType::A, "192.0.2.1"),
+        ("dangling", ApiType::Cname, "nope.example.com."),
+    ] {
+        client
+            .create_record(
+                account,
+                ZONE,
+                &NewRecord {
+                    name: name.into(),
+                    record_type,
+                    ttl: 60,
+                    data: data.into(),
+                    weight: 0,
+                    health_check: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
     let token = client
         .create_setup_key(
             account,
@@ -249,6 +254,18 @@ async fn dnssec() {
     assert!(r.answers.is_empty(), "{r:?}");
     verify_rrset(&r.authorities, RecordType::NSEC, &keys);
     verify_rrset(&r.authorities, RecordType::SOA, &keys);
+    // A CNAME to a missing name: the denial is of its target.
+    let r = ask(&node, "dangling.example.com.", RecordType::A).await;
+    verify_rrset(&r.answers, RecordType::CNAME, &keys);
+    verify_rrset(&r.authorities, RecordType::NSEC, &keys);
+    verify_rrset(&r.authorities, RecordType::SOA, &keys);
+    assert!(
+        r.authorities
+            .iter()
+            .any(|rr| rr.record_type() == RecordType::NSEC
+                && rr.name.to_string() == "nope.example.com."),
+        "{r:?}"
+    );
     // NODATA at the apex: the bitmap lists the apex's RRsets.
     let r = ask(&node, "example.com.", RecordType::TXT).await;
     verify_rrset(&r.authorities, RecordType::NSEC, &keys);

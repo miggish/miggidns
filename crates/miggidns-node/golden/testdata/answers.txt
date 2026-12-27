@@ -3282,11 +3282,13 @@ AN www.example.com.	300	in	aaaa	2001:db8::2
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	NS	
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	CNAME	
@@ -3300,20 +3302,24 @@ AN cname.example.com.	300	in	cname	www.example.com.
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SOA	  0 0 0 0 0
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/SOA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SOA	  0 0 0 0 0
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/MX plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	MX	0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	TXT	
@@ -3329,83 +3335,101 @@ AN www.example.com.	300	in	txt	"hello"
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SRV	0 0 0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/SRV do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SRV	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/PTR plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	PTR	
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/PTR do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	PTR	
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/CAA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	CAA	0  ""
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/CAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	CAA	0  ""
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/HTTPS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	HTTPS	0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/HTTPS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	HTTPS	0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/SVCB plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SVCB	0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/SVCB do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SVCB	0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/TLSA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	TLSA	0 0 0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/TLSA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	TLSA	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/SSHFP plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SSHFP	0 0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/SSHFP do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	SSHFP	0 0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/DS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	DS	0 0 0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/DS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	DS	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/DNSKEY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	DNSKEY	0 0 0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/DNSKEY do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	DNSKEY	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/ANY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN
@@ -3419,29 +3443,35 @@ AN cname.example.com.	3600	in	hinfo	"rfc8482" ""
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	NSEC	
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/NSEC do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	NSEC	
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/HINFO plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	HINFO	"" ""
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/HINFO do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	HINFO	"" ""
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/ plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	TYPE65401	\# 0 
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/ do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	TYPE65401	\# 0 
 OPT size=1232 do=true version=0
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### cname.example.com/A edns over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.example.com.	0	IN	A	
@@ -3489,12 +3519,14 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q chain.example.com.	0	IN	NS	
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	CNAME	
@@ -3509,23 +3541,27 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q chain.example.com.	0	IN	SOA	  0 0 0 0 0
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/SOA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	SOA	  0 0 0 0 0
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/MX plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	MX	0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	TXT	
@@ -3544,100 +3580,118 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q chain.example.com.	0	IN	SRV	0 0 0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/SRV do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	SRV	0 0 0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/PTR plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	PTR	
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/PTR do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	PTR	
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/CAA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	CAA	0  ""
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/CAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	CAA	0  ""
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/HTTPS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	HTTPS	0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/HTTPS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	HTTPS	0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/SVCB plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	SVCB	0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/SVCB do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	SVCB	0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/TLSA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	TLSA	0 0 0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/TLSA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	TLSA	0 0 0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/SSHFP plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	SSHFP	0 0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/SSHFP do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	SSHFP	0 0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/DS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	DS	0 0 0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/DS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	DS	0 0 0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/DNSKEY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	DNSKEY	0 0 0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/DNSKEY do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	DNSKEY	0 0 0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/ANY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN
@@ -3652,34 +3706,40 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q chain.example.com.	0	IN	NSEC	
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/NSEC do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	NSEC	
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/HINFO plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	HINFO	"" ""
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/HINFO do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	HINFO	"" ""
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/ plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	TYPE65401	\# 0 
 AN chain.example.com.	120	IN	CNAME	cname.example.com.
 AN cname.example.com.	300	IN	CNAME	www.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/ do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	TYPE65401	\# 0 
 OPT size=1232 do=true version=0
 AN chain.example.com.	120	in	cname	cname.example.com.
 AN cname.example.com.	300	in	cname	www.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### chain.example.com/A edns over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q chain.example.com.	0	IN	A	
@@ -3891,76 +3951,34 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q loop1.example.com.	0	IN	A	
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/A do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	A	
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/AAAA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	AAAA	
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/AAAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	AAAA	
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/NS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	NS	
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	CNAME	
@@ -3975,301 +3993,133 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q loop1.example.com.	0	IN	SOA	  0 0 0 0 0
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/SOA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	SOA	  0 0 0 0 0
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/MX plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	MX	0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	TXT	
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/TXT do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	TXT	
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/SRV plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	SRV	0 0 0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/SRV do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	SRV	0 0 0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/PTR plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	PTR	
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/PTR do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	PTR	
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/CAA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	CAA	0  ""
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/CAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	CAA	0  ""
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/HTTPS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	HTTPS	0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/HTTPS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	HTTPS	0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/SVCB plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	SVCB	0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/SVCB do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	SVCB	0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/TLSA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	TLSA	0 0 0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/TLSA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	TLSA	0 0 0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/SSHFP plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	SSHFP	0 0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/SSHFP do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	SSHFP	0 0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/DS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	DS	0 0 0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/DS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	DS	0 0 0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/DNSKEY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	DNSKEY	0 0 0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/DNSKEY do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	DNSKEY	0 0 0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/ANY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN
@@ -4284,102 +4134,46 @@ id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=f
 Q loop1.example.com.	0	IN	NSEC	
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/NSEC do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	NSEC	
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/HINFO plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	HINFO	"" ""
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/HINFO do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	HINFO	"" ""
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/ plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	TYPE65401	\# 0 
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/ do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	TYPE65401	\# 0 
 OPT size=1232 do=true version=0
 AN loop1.example.com.	300	in	cname	loop2.example.com.
 AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
-AN loop2.example.com.	300	in	cname	loop1.example.com.
-AN loop1.example.com.	300	in	cname	loop2.example.com.
 ### loop1.example.com/A edns over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	A	
 OPT size=1232 do=false version=0
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### loop1.example.com/A edns over tcp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q loop1.example.com.	0	IN	A	
 OPT size=1232 do=false version=0
 AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
-AN loop2.example.com.	300	IN	CNAME	loop1.example.com.
-AN loop1.example.com.	300	IN	CNAME	loop2.example.com.
 ### towild.example.com/A plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	A	
@@ -4395,20 +4189,24 @@ AN q.wild.example.com.	300	in	a	192.0.2.5
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	AAAA	
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/AAAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	AAAA	
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/NS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	NS	
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	CNAME	
@@ -4422,20 +4220,24 @@ AN towild.example.com.	300	in	cname	q.wild.example.com.
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SOA	  0 0 0 0 0
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/SOA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SOA	  0 0 0 0 0
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/MX plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	MX	0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	TXT	
@@ -4451,83 +4253,101 @@ AN q.wild.example.com.	300	in	txt	"wild"
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SRV	0 0 0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/SRV do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SRV	0 0 0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/PTR plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	PTR	
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/PTR do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	PTR	
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/CAA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	CAA	0  ""
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/CAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	CAA	0  ""
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/HTTPS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	HTTPS	0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/HTTPS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	HTTPS	0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/SVCB plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SVCB	0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/SVCB do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SVCB	0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/TLSA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	TLSA	0 0 0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/TLSA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	TLSA	0 0 0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/SSHFP plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SSHFP	0 0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/SSHFP do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	SSHFP	0 0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/DS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	DS	0 0 0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/DS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	DS	0 0 0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/DNSKEY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	DNSKEY	0 0 0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/DNSKEY do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	DNSKEY	0 0 0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/ANY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN
@@ -4541,29 +4361,35 @@ AN towild.example.com.	3600	in	hinfo	"rfc8482" ""
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	NSEC	
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/NSEC do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	NSEC	
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/HINFO plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	HINFO	"" ""
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/HINFO do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	HINFO	"" ""
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/ plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	TYPE65401	\# 0 
 AN towild.example.com.	300	IN	CNAME	q.wild.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/ do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	TYPE65401	\# 0 
 OPT size=1232 do=true version=0
 AN towild.example.com.	300	in	cname	q.wild.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### towild.example.com/A edns over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q towild.example.com.	0	IN	A	
@@ -9591,11 +9417,13 @@ AN alias.example.com.	90	in	aaaa	2001:db8:ffff::10
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	NS	
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	CNAME	
@@ -9609,11 +9437,13 @@ AN tocnamealias.example.com.	300	in	cname	alias.example.com.
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SOA	  0 0 0 0 0
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/SOA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SOA	  0 0 0 0 0
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/MX plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	MX	0 
@@ -9631,92 +9461,112 @@ AR mail.example.com.	300	in	a	192.0.2.25
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	TXT	
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/TXT do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	TXT	
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/SRV plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SRV	0 0 0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/SRV do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SRV	0 0 0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/PTR plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	PTR	
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/PTR do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	PTR	
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/CAA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	CAA	0  ""
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/CAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	CAA	0  ""
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/HTTPS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	HTTPS	0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/HTTPS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	HTTPS	0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/SVCB plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SVCB	0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/SVCB do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SVCB	0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/TLSA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	TLSA	0 0 0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/TLSA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	TLSA	0 0 0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/SSHFP plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SSHFP	0 0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/SSHFP do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	SSHFP	0 0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/DS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	DS	0 0 0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/DS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	DS	0 0 0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/DNSKEY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	DNSKEY	0 0 0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/DNSKEY do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	DNSKEY	0 0 0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/ANY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN
@@ -9730,29 +9580,35 @@ AN tocnamealias.example.com.	3600	in	hinfo	"rfc8482" ""
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	NSEC	
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/NSEC do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	NSEC	
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/HINFO plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	HINFO	"" ""
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/HINFO do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	HINFO	"" ""
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/ plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	TYPE65401	\# 0 
 AN tocnamealias.example.com.	300	IN	CNAME	alias.example.com.
+NS example.com.	60	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/ do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	TYPE65401	\# 0 
 OPT size=1232 do=true version=0
 AN tocnamealias.example.com.	300	in	cname	alias.example.com.
+NS example.com.	60	in	soa	ns1.miggidns.com. dns.miggi.sh. 7 86400 7200 1209600 60
 ### tocnamealias.example.com/A edns over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q tocnamealias.example.com.	0	IN	A	
@@ -12479,22 +12335,32 @@ AN www.signed.test.	300	in	rrsig	a 13 3 300 19700101000000 19700101000000 43736 
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	AAAA	
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/AAAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	AAAA	
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/NS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	NS	
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/NS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	NS	
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/CNAME plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	CNAME	
@@ -12509,122 +12375,182 @@ AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SOA	  0 0 0 0 0
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/SOA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SOA	  0 0 0 0 0
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/MX plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	MX	0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/MX do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	MX	0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/TXT plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	TXT	
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/TXT do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	TXT	
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/SRV plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SRV	0 0 0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/SRV do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SRV	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/PTR plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	PTR	
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/PTR do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	PTR	
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/CAA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	CAA	0  ""
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/CAA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	CAA	0  ""
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/HTTPS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	HTTPS	0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/HTTPS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	HTTPS	0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/SVCB plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SVCB	0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/SVCB do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SVCB	0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/TLSA plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	TLSA	0 0 0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/TLSA do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	TLSA	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/SSHFP plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SSHFP	0 0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/SSHFP do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	SSHFP	0 0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/DS plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	DS	0 0 0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/DS do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	DS	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/DNSKEY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	DNSKEY	0 0 0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/DNSKEY do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	DNSKEY	0 0 0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/ANY plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN
@@ -12639,32 +12565,47 @@ AN cname.signed.test.	3600	in	rrsig	hinfo 13 3 3600 19700101000000 1970010100000
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	NSEC	
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/NSEC do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	NSEC	
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/HINFO plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	HINFO	"" ""
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/HINFO do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	HINFO	"" ""
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/ plain over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	TYPE65401	\# 0 
 AN cname.signed.test.	300	IN	CNAME	www.signed.test.
+NS signed.test.	300	IN	SOA	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
 ### cname.signed.test/ do over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	TYPE65401	\# 0 
 OPT size=1232 do=true version=0
 AN cname.signed.test.	300	in	cname	www.signed.test.
 AN cname.signed.test.	300	in	rrsig	cname 13 3 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	rrsig	soa 13 2 300 19700101000000 19700101000000 43736 signed.test. 
+NS signed.test.	300	in	soa	ns1.miggidns.com. dns.miggi.sh. 3 86400 7200 1209600 300
+NS www.signed.test.	300	in	nsec	 .www.signed.test. a rrsig nsec
+NS www.signed.test.	300	in	rrsig	nsec 13 3 300 19700101000000 19700101000000 43736 signed.test. 
 ### cname.signed.test/A edns over udp
 id=4660 opcode=0 qr=true aa=true tc=false rd=true ra=false ad=false cd=false z=false rcode=0
 Q cname.signed.test.	0	IN	A	

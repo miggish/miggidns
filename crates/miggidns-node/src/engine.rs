@@ -650,15 +650,21 @@ impl Engine {
                 .push(Rr::local(QNAME, rtype::HINFO, ANY_TTL, rd, NO_SLOT));
             return Ok(self.sign_answer(z, kd, s));
         }
+        let missing = |node, nx| Missing {
+            owner: QNAME,
+            apex: rel.is_empty(),
+            node,
+            nx,
+        };
         match found {
             Lookup::Alias(node) => match self.alias_rrs(z, node, QNAME, t, up, s) {
                 Err(Some(o)) => Err(o),
                 Err(None) => Ok(rcode::SERVFAIL),
-                Ok(0) => Ok(self.negative(q, z, rel, Some(node), false, kd, s)),
+                Ok(0) => Ok(self.negative(z, t, missing(Some(node), false), kd, s)),
                 Ok(_) => Ok(self.sign_answer(z, kd, s)),
             },
-            Lookup::NoData(node) => Ok(self.negative(q, z, rel, node, false, kd, s)),
-            Lookup::NxDomain => Ok(self.negative(q, z, rel, None, true, kd, s)),
+            Lookup::NoData(node) => Ok(self.negative(z, t, missing(node, false), kd, s)),
+            Lookup::NxDomain => Ok(self.negative(z, t, missing(None, true), kd, s)),
             Lookup::Found(set, wildcard) => {
                 if z.set(set).is_empty() {
                     // Rows exist but none could be served: our data is bad,
@@ -667,11 +673,16 @@ impl Engine {
                     return Ok(rcode::SERVFAIL);
                 }
                 push_set(z, set, QNAME, wildcard, &self.health, &mut s.resp.answer);
-                if t != rtype::CNAME {
-                    self.chase_cname(z, t, up, s)?;
-                }
+                let end = if t == rtype::CNAME {
+                    None
+                } else {
+                    self.chase_cname(z, t, up, s)?
+                };
                 let rc = self.sign_answer(z, kd, s);
                 if rc == rcode::NOERROR {
+                    if let Some(end) = end {
+                        return Ok(self.negative(z, t, end, kd, s));
+                    }
                     self.target_addresses(z, kd, s);
                 }
                 Ok(rc)
@@ -852,20 +863,23 @@ impl Engine {
     }
 
     /// Follows a CNAME at the end of the answer inside the zone, up to 8
-    /// hops, never into a delegated subtree or a child zone.
+    /// hops, never into a delegated subtree or a child zone. A chain that
+    /// comes back to a name it had ends there. Returns where the chain ends
+    /// when that name has no records of qtype: the rcode and the authority
+    /// section are about it (RFC 6604, RFC 2308 2).
     fn chase_cname(
         &self,
         z: &Zone,
         qtype: u16,
         up: Option<&UpstreamAnswer>,
         s: &mut Scratch,
-    ) -> Result<(), Outcome> {
+    ) -> Result<Option<Missing>, Outcome> {
         for _ in 0..MAX_CNAME_DEPTH {
             let Some(&last) = s.resp.answer.last() else {
-                return Ok(());
+                return Ok(None);
             };
             if last.rtype != rtype::CNAME {
-                return Ok(());
+                return Ok(None);
             }
             // The target as the answer spells it.
             let rd = s.resp.rdata(&last, &z.data);
@@ -873,40 +887,73 @@ impl Engine {
                 rdata::target(rtype::CNAME, rd),
                 s.resp.owner(&last).as_bytes(),
             );
+            let resp = &s.resp;
+            if resp
+                .answer
+                .iter()
+                .any(|rr| resp.owner(rr).eq_ignore_case(&target))
+            {
+                return Ok(None);
+            }
             let lower = target.to_lowercase();
             // Out of zone: the resolver takes it from here.
             let Some(rel) = self.authoritative_rel(z, &lower) else {
-                return Ok(());
+                return Ok(None);
             };
-            match lookup(z, rel, qtype) {
+            let apex = rel.is_empty();
+            // The apex has these, though not as records: the resolver asks
+            // for them itself.
+            if apex
+                && (matches!(qtype, rtype::SOA | rtype::DNSKEY | rtype::DS)
+                    || z.signing
+                        .as_deref()
+                        .is_some_and(|sg| sg.apex(qtype).is_some()))
+            {
+                return Ok(None);
+            }
+            let found = lookup(z, rel, qtype);
+            let owner = s.resp.name(target);
+            let missing = |node, nx| {
+                Ok(Some(Missing {
+                    owner,
+                    apex,
+                    node,
+                    nx,
+                }))
+            };
+            match found {
                 Lookup::Alias(node) => {
-                    let owner = s.resp.name(target);
                     return match self.alias_rrs(z, node, owner, qtype, up, s) {
                         Err(Some(o)) => Err(o),
                         // The resolver follows the CNAME itself and gets the
                         // error there.
-                        _ => Ok(()),
+                        Err(None) => Ok(None),
+                        Ok(0) => missing(Some(node), false),
+                        Ok(_) => Ok(None),
                     };
                 }
                 Lookup::Found(set, wildcard) => {
-                    let owner = s.resp.name(target);
+                    // Bad data, as in answer: the resolver gets the error
+                    // when it asks for the target.
+                    if z.set(set).is_empty() {
+                        return Ok(None);
+                    }
                     push_set(z, set, owner, wildcard, &self.health, &mut s.resp.answer);
                 }
-                _ => return Ok(()),
+                Lookup::NoData(node) => return missing(node, false),
+                Lookup::NxDomain => return missing(None, true),
             }
         }
-        Ok(())
+        Ok(None)
     }
 
-    /// NODATA or NXDOMAIN, with a black-lie denial when signing.
-    #[allow(clippy::too_many_arguments)]
+    /// NODATA or NXDOMAIN for qtype at a name, with a black-lie denial when
+    /// signing.
     fn negative(
         &self,
-        q: &Query,
         z: &Zone,
-        rel: &[u8],
-        node: Option<NodeId>,
-        nx: bool,
+        qtype: u16,
+        missing: Missing,
         kd: Option<&ZoneKey>,
         s: &mut Scratch,
     ) -> u16 {
@@ -914,25 +961,30 @@ impl Engine {
         let soa = self.soa_rr(z, apex, &mut s.resp);
         s.resp.authority.push(soa);
         let Some(key) = kd else {
-            return if nx { rcode::NXDOMAIN } else { rcode::NOERROR };
+            return if missing.nx {
+                rcode::NXDOMAIN
+            } else {
+                rcode::NOERROR
+            };
         };
         // The bitmap lists what does exist, or validators cache the
         // nonexistence of those types too.
         s.types.clear();
-        zone::present_types(z, node, &mut s.types);
-        if rel.is_empty() {
+        zone::present_types(z, missing.node, &mut s.types);
+        if missing.apex {
             s.types
                 .extend_from_slice(&[rtype::SOA, rtype::NS, rtype::DNSKEY]);
             if let Some(sg) = z.signing.as_deref() {
                 s.types.extend(sg.apex.iter().map(|a| a.rtype));
             }
         }
-        s.types.retain(|&t| t != q.qtype);
+        s.types.retain(|&t| t != qtype);
+        let name = s.resp.names[missing.owner as usize].clone();
         let rd = s
             .resp
-            .local_rdata(|b| dnssec::nsec_black_lie(q.qname.as_bytes(), &mut s.types, b));
+            .local_rdata(|b| dnssec::nsec_black_lie(name.as_bytes(), &mut s.types, b));
         s.resp.authority.push(Rr::local(
-            QNAME,
+            missing.owner,
             rtype::NSEC,
             z.min_ttl_or(self.cfg.soa.minimum),
             rd,
@@ -1645,6 +1697,18 @@ fn lookup(z: &Zone, rel: &[u8], qtype: u16) -> Lookup {
         break;
     }
     Lookup::NxDomain
+}
+
+/// A name of the zone without records of the type asked for.
+struct Missing {
+    /// The name, in the answer's pool.
+    owner: u16,
+    /// It is the zone's apex.
+    apex: bool,
+    /// Its node (the wildcard's when one covers it), if it has records.
+    node: Option<NodeId>,
+    /// It does not exist.
+    nx: bool,
 }
 
 /// The qtype, else for A and AAAA an ALIAS, else a CNAME, else NODATA.

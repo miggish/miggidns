@@ -496,7 +496,7 @@ fn member(name: &str, t: u16, data: &str, weight: u32, check: &str) -> RecordRow
 /// the weighted "w", a plain "plain", a CNAME and an ALIAS to "fo", a
 /// wildcard pool; signed with keys from the control plane when signed.
 fn pool_engine(signed: bool) -> Engine {
-    let mut recs = vec![
+    let recs = vec![
         rec("", rtype::NS, "ns.pool.test"),
         member("fo", rtype::A, "192.0.2.1", 0, "c1"),
         member("fo", rtype::A, "192.0.2.2", 0, "c2"),
@@ -513,6 +513,11 @@ fn pool_engine(signed: bool) -> Engine {
         // Weight and check on anything but A/AAAA mean nothing.
         member("txt", rtype::TXT, "hello", 5, "c1"),
     ];
+    pool_engine_with(signed, recs)
+}
+
+/// An engine over pool.test with these records.
+fn pool_engine_with(signed: bool, mut recs: Vec<RecordRow>) -> Engine {
     let mut z = Zone::build(
         &ZoneRow {
             name: "pool.test".into(),
@@ -1435,6 +1440,80 @@ fn targets_in_a_served_child() {
 
     assert_eq!(ask("mail.par.test", rtype::MX).1, [r("host.par.test.", a)]);
     assert_eq!(ask("_sip._tcp.par.test", rtype::SRV).1, []);
+}
+
+/// The end of a CNAME chain without the records asked for: its rcode and,
+/// in the authority section, its denial. A loop is answered once around.
+#[test]
+fn cname_to_nothing() {
+    for signed in [false, true] {
+        let e = pool_engine_with(
+            signed,
+            vec![
+                rec("gone", rtype::CNAME, "no.pool.test"),
+                rec("two", rtype::CNAME, "gone.pool.test"),
+                rec("nodata", rtype::CNAME, "host.pool.test"),
+                rec("apex", rtype::CNAME, "pool.test"),
+                rec("host", rtype::A, "192.0.2.1"),
+                rec("c1", rtype::CNAME, "C2.pool.test"),
+                rec("c2", rtype::CNAME, "c1.pool.test"),
+            ],
+        );
+        let peer: SocketAddr = "192.0.2.99:5353".parse().unwrap();
+        let mut s = Scratch::default();
+        let mut out = Vec::new();
+        let mut ask = |name: &str, t: u16| {
+            let q = query(name, t, Some((4096, signed)), &[]);
+            let o = e.handle(&q, peer, Transport::Udp, None, &mut s, &mut out);
+            assert_eq!(o, Outcome::Reply);
+            Msg::parse(&out)
+        };
+        let cnames = |m: &Msg| m.sections[0].iter().filter(|r| r.1 == rtype::CNAME).count();
+        // A black lie says that the name exists.
+        let nx = if signed {
+            rcode::NOERROR
+        } else {
+            rcode::NXDOMAIN
+        };
+        for (name, t, links, rc, end) in [
+            ("gone.pool.test", rtype::A, 1, nx, "no.pool.test."),
+            ("two.pool.test", rtype::A, 2, nx, "no.pool.test."),
+            (
+                "nodata.pool.test",
+                rtype::TXT,
+                1,
+                rcode::NOERROR,
+                "host.pool.test.",
+            ),
+            (
+                "apex.pool.test",
+                rtype::TXT,
+                1,
+                rcode::NOERROR,
+                "pool.test.",
+            ),
+        ] {
+            let m = ask(name, t);
+            assert_eq!((cnames(&m), m.rcode), (links, rc), "{name}");
+            assert_eq!(m.soa_owner(), "pool.test.", "{name}");
+            let nsec = m.auth(rtype::NSEC);
+            assert_eq!(nsec.len(), usize::from(signed), "{name}");
+            if signed {
+                assert_eq!(nsec[0].0, end);
+                assert!(!nsec_has(&nsec[0].2, t), "{name}");
+                assert_eq!(m.auth(rtype::RRSIG).len(), 2, "{name}");
+            }
+        }
+        // The apex has an SOA, and a loop no end: nothing is denied.
+        for (name, t, links) in [
+            ("apex.pool.test", rtype::SOA, 1),
+            ("c1.pool.test", rtype::A, 2),
+        ] {
+            let m = ask(name, t);
+            assert_eq!((cnames(&m), m.rcode), (links, rcode::NOERROR), "{name}");
+            assert!(m.sections[1].is_empty(), "{name}");
+        }
+    }
 }
 
 /// A failed ALIAS lookup is answered SERVFAIL from the failure cache
