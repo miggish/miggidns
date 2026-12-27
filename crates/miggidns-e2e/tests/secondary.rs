@@ -704,6 +704,12 @@ async fn notify_and_expiry_on_nodes() {
 /// `dig` asking `server` for an AXFR of `zone`, with `args` before; its
 /// output.
 fn dig_axfr(server: SocketAddr, zone: &str, args: &[&str]) -> String {
+    dig(server, zone, "AXFR", args)
+}
+
+/// `dig` asking `server` for `zone`'s `qtype`, with `args` before; its
+/// output.
+fn dig(server: SocketAddr, zone: &str, qtype: &str, args: &[&str]) -> String {
     let out = Command::new("dig")
         .args(args)
         .args([
@@ -711,7 +717,7 @@ fn dig_axfr(server: SocketAddr, zone: &str, args: &[&str]) -> String {
             "-p",
             &server.port().to_string(),
             zone,
-            "AXFR",
+            qtype,
             "+time=2",
             "+tries=1",
         ])
@@ -803,6 +809,20 @@ async fn transfers_to_secondaries() {
     assert!(full.contains("192.0.2.80"), "{full}");
     assert!(!full.contains("failed"), "{full}");
     assert!(!full.contains("Couldn't verify"), "{full}");
+
+    // A secondary asks for the SOA first, signed with the same key: signed
+    // answers over UDP and TCP, checked by dig. A key the nodes do not have
+    // still gets an answer, which dig says is not signed.
+    for proto in ["+notcp", "+tcp"] {
+        let soa = dig(server, zone, "SOA", &["-y", &y(&key), proto]);
+        assert!(soa.contains("status: NOERROR"), "{proto}: {soa}");
+        assert!(soa.contains("ANSWER: 1,"), "{proto}: {soa}");
+        assert!(soa.contains("TSIG PSEUDOSECTION"), "{proto}: {soa}");
+        assert!(!soa.contains("Couldn't verify"), "{proto}: {soa}");
+        let soa = dig(server, zone, "SOA", &["-y", &y(&wrong), proto]);
+        assert!(soa.contains("status: NOERROR"), "{proto}: {soa}");
+        assert!(soa.contains("expected a TSIG"), "{proto}: {soa}");
+    }
 
     // Without the key, with another, from another address: no zone.
     for (what, args) in [

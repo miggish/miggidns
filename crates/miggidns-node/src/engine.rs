@@ -124,6 +124,9 @@ pub struct Scratch {
     types: Vec<u16>,
     rrs: Vec<Rr>,
     rdatas: Vec<Vec<u8>>,
+    /// Signs the answer being made, to a query signed with the zone's
+    /// transfer key.
+    signer: Option<tsig::Signer>,
     /// Where answers are counted; None counts nothing.
     shard: Option<Arc<Shard>>,
     /// Length of the query being answered.
@@ -392,6 +395,8 @@ impl Engine {
         out: &mut Vec<u8>,
     ) -> Outcome {
         s.query_len = pkt.len();
+        // A query handed back for an upstream lookup leaves its signer here.
+        s.signer = None;
         // An upstream answer resumes a query taken up before.
         if s.shard.is_some() && (up.is_none() || s.started.is_none()) {
             s.started = Some(Instant::now());
@@ -472,6 +477,20 @@ impl Engine {
             (z, rel_len) = parent;
         }
         let z: &Zone = z;
+        if let Some(key) = self.query_key(&q, pkt, z) {
+            let Some(m) = Message::parse(pkt) else {
+                self.finish(&q, None, rcode::FORMERR, tr, s, out);
+                return Outcome::Reply;
+            };
+            let now = now_secs();
+            match tsig::verify_request(&m, &key, now) {
+                Ok(signer) => s.signer = Some(signer),
+                Err(e) => {
+                    self.tsig_failed(&q, &m, e, tr, now, s, out);
+                    return Outcome::Reply;
+                }
+            }
+        }
         // RFC 1035 4.3.5: a secondary zone past its expire is not served.
         if transfer::expired(z) {
             add_ede(&mut s.resp, EDE_NO_REACHABLE_AUTHORITY);
@@ -510,6 +529,29 @@ impl Engine {
         };
         self.finish(&q, Some(z), rc, tr, s, out);
         Outcome::Reply
+    }
+
+    /// The transfer key of z, if q is signed with a key of that name: a
+    /// secondary signs its SOA query with it and takes only a signed answer
+    /// (RFC 8945 5.3).
+    ///
+    /// A query signed with any other key is answered as an unsigned one, not
+    /// BADKEY: clients of dynamic updates sign queries with their update
+    /// key, which only the control plane has, and some take the unsigned
+    /// answer.
+    fn query_key(&self, q: &Query, pkt: &[u8], z: &Zone) -> Option<tsig::Key> {
+        let t = wire::parse_tsig(pkt, q.tsig_at?)?;
+        let name = z.settings.as_deref()?.transfer_key.as_deref()?;
+        self.transfer_key(z, name)
+            .filter(|k| t.key.eq_ignore_case(&k.name))
+    }
+
+    /// The transfer key of z, if the one loaded is the one named name in
+    /// its settings.
+    fn transfer_key(&self, z: &Zone, name: &str) -> Option<tsig::Key> {
+        self.transfer_keys
+            .get(&z.text)
+            .filter(|k| *k.name_text() == *name)
     }
 
     /// The key file key of z: dnssec on and a key on disk.
@@ -1294,7 +1336,7 @@ impl Engine {
         let signer = match st.transfer_key.as_deref() {
             None if q.tsig => {
                 // No key here to check it with (RFC 8945 5.2.1).
-                self.tsig_failed(&q, &m, tsig::Error::BadKey, now, s, out);
+                self.tsig_failed(&q, &m, tsig::Error::BadKey, tr, now, s, out);
                 return None;
             }
             None => None,
@@ -1308,11 +1350,7 @@ impl Engine {
                 return None;
             }
             Some(name) => {
-                let Some(key) = self
-                    .transfer_keys
-                    .get(&z.text)
-                    .filter(|k| *k.name_text() == *name)
-                else {
+                let Some(key) = self.transfer_key(z, name) else {
                     if let Some(held_back) = self.xfr_log.allow() {
                         error!(from = %peer, zone = %z.text, key = %name, held_back, "Zone transfer refused: its transfer key is not loaded from the control plane");
                     }
@@ -1323,7 +1361,7 @@ impl Engine {
                 match tsig::verify_request(&m, &key, now) {
                     Ok(signer) => Some(signer),
                     Err(e) => {
-                        self.tsig_failed(&q, &m, e, now, s, out);
+                        self.tsig_failed(&q, &m, e, tr, now, s, out);
                         return None;
                     }
                 }
@@ -1383,29 +1421,31 @@ impl Engine {
 
     /// The answer to a request whose TSIG failed: NOTAUTH with the TSIG
     /// error (RFC 8945 5.3.2), FORMERR for one that does not parse.
+    #[allow(clippy::too_many_arguments)]
     fn tsig_failed(
         &self,
         q: &Query,
         m: &Message<'_>,
         e: tsig::Error,
+        tr: Transport,
         now: u64,
         s: &mut Scratch,
         out: &mut Vec<u8>,
     ) {
         let t = tsig::Tsig::of(m).ok().flatten();
         let (Some(code), Some(t)) = (e.code(), t) else {
-            self.finish(q, None, rcode::FORMERR, Transport::Tcp, s, out);
+            self.finish(q, None, rcode::FORMERR, tr, s, out);
             return;
         };
         if let Some(held_back) = self.xfr_log.allow() {
-            warn!(zone = %q.qname, key = %t.key_name(), err = %e, held_back, "Zone transfer refused: TSIG");
+            warn!(qname = %q.qname, qtype = q.qtype, key = %t.key_name(), err = %e, held_back, "Signed query refused: TSIG");
         }
-        self.finish(q, None, rcode::NOTAUTH, Transport::Tcp, s, out);
+        self.finish(q, None, rcode::NOTAUTH, tr, s, out);
         tsig::push_error(out, &t, code, now);
     }
 
-    /// Sets the rcode, truncates to what the transport carries and encodes
-    /// the response.
+    /// Sets the rcode, truncates to what the transport carries, encodes the
+    /// response and signs it if the query was signed (Scratch::signer).
     fn finish(
         &self,
         q: &Query,
@@ -1427,8 +1467,13 @@ impl Engine {
             }
             (Transport::Udp, None) => wire::MIN_MSG_SIZE,
         };
-        s.resp.truncate(limit);
+        let signer = s.signer.take();
+        let room = signer.as_ref().map_or(0, tsig::Signer::room);
+        s.resp.truncate(limit.saturating_sub(room));
         s.resp.encode(z.map_or(&[], |z| &z.data), out);
+        if let Some(signer) = signer {
+            signer.sign(out, now_secs());
+        }
         if let Some(sh) = &s.shard {
             match z {
                 Some(z) => sh.zone(

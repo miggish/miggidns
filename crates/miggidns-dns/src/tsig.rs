@@ -457,6 +457,11 @@ impl Signer {
         self.sign_after(&self.request_mac, answer, now, true);
     }
 
+    /// The room a TSIG of this signer takes in a message.
+    pub fn room(&self) -> usize {
+        tsig_len(&self.key_name, &self.algorithm, 64)
+    }
+
     /// Signs `answer` after the MAC `prior`: with every TSIG variable
     /// (`full`), or only the timers. Returns the MAC.
     fn sign_after(&self, prior: &[u8], answer: &mut Vec<u8>, now: u64, full: bool) -> Vec<u8> {
@@ -523,7 +528,7 @@ impl StreamSigner {
 
     /// The room a TSIG of this signer takes in a message.
     pub fn room(&self) -> usize {
-        tsig_len(&self.signer.key_name, &self.signer.algorithm, 64)
+        self.signer.room()
     }
 }
 

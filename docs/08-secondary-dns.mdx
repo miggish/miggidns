@@ -77,6 +77,8 @@ curl -s -X PUT $API/accounts/$ACCOUNT/zones/example.com/transfers \
 
 - The nodes answer AXFR and IXFR over **TCP** only, from an address in `allow`, signed with
   `key`. Everyone else, and UDP, gets `REFUSED`. IXFR always returns the full zone.
+- Queries signed with `key`, such as the SOA query a secondary sends before a transfer, get a
+  signed answer, over UDP too.
 - The control plane sends the NOTIFY about 5 seconds after a change, so the nodes have it.
 - Transfers carry the unsigned data: DNSSEC is signed by the nodes on the fly, so a secondary
   does not get signatures. `ALIAS` records are sent as type 65401 (private use).

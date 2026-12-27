@@ -825,6 +825,86 @@ mod tests {
         assert_eq!(tsig_error(&a), Some(tsig::BADKEY));
     }
 
+    /// A secondary signs its SOA query with the transfer key too, and takes
+    /// only a signed answer.
+    #[test]
+    fn queries_signed_with_the_transfer_key() {
+        let e = engine();
+        let zone = name("keyed.test.");
+        let right = key(b"right secret");
+        for tr in [Transport::Udp, Transport::Tcp] {
+            // From any address: only transfers are limited to some.
+            let mut req = xfr::soa_query(&zone, 3);
+            let mac = tsig::sign_request(&mut req, &right, now());
+            let a = answer(ask(&e, &req, OTHER, tr));
+            let soa = xfr::read_soa_response(&req, &a, Some(&right), now()).unwrap();
+            assert_eq!(soa.minimum, 300);
+            tsig::verify_response(&Message::parse(&a).unwrap(), &right, &mac, now()).unwrap();
+
+            // A bad MAC or time: NOTAUTH with the error, no records.
+            for (secret, time, error) in [
+                (&b"wrong secret"[..], now(), tsig::BADSIG),
+                (&b"right secret"[..], now() - 3600, tsig::BADTIME),
+            ] {
+                let mut req = xfr::soa_query(&zone, 4);
+                tsig::sign_request(&mut req, &key(secret), time);
+                let a = answer(ask(&e, &req, OTHER, tr));
+                assert_eq!(rcode_of(&a), rcode::NOTAUTH);
+                assert_eq!(tsig_error(&a), Some(error));
+                assert!(Message::parse(&a).unwrap().answers.is_empty());
+            }
+
+            // Keys the node does not have, those of update clients among
+            // them: answered, unsigned.
+            let other = tsig::Key::new("other.key.", "hmac-sha256", b"x".to_vec()).unwrap();
+            for (zone, k) in [("keyed.test.", &other), ("open.test.", &right)] {
+                let mut req = xfr::soa_query(&name(zone), 5);
+                tsig::sign_request(&mut req, k, now());
+                let a = answer(ask(&e, &req, OTHER, tr));
+                assert_eq!(rcode_of(&a), rcode::NOERROR, "{zone}");
+                assert_eq!(tsig_error(&a), None, "{zone}");
+            }
+
+            // An unsigned query stays unsigned.
+            let a = answer(ask(&e, &xfr::soa_query(&zone, 6), OTHER, tr));
+            assert_eq!(rcode_of(&a), rcode::NOERROR);
+            assert_eq!(tsig_error(&a), None);
+        }
+    }
+
+    /// The TSIG counts against what a UDP answer may hold.
+    #[test]
+    fn signed_answers_keep_to_the_udp_size() {
+        let e = engine();
+        let mut records: Vec<RecordRow> = (0..30)
+            .map(|i| rec("", rtype::A, &format!("192.0.2.{i}")))
+            .collect();
+        let row = ZoneRow {
+            name: "keyed.test".into(),
+            serial: 1,
+            ..Default::default()
+        };
+        let mut z = Zone::build(&row, &mut records).unwrap();
+        z.settings = Some(Box::new(settings(&[], Some(KEY), &[], false)));
+        let mut idx = Index::default();
+        idx.insert(z);
+        e.index.store(std::sync::Arc::new(idx));
+        let right = key(b"right secret");
+        let mut req = xfr::soa_query(&name("keyed.test."), 7);
+        // The same query for A.
+        let qtype = req.len() - 4;
+        req[qtype..qtype + 2].copy_from_slice(&rtype::A.to_be_bytes());
+        let mac = tsig::sign_request(&mut req, &right, now());
+        for (tr, whole) in [(Transport::Udp, false), (Transport::Tcp, true)] {
+            let a = answer(ask(&e, &req, OTHER, tr));
+            let m = Message::parse(&a).unwrap();
+            tsig::verify_response(&m, &right, &mac, now()).unwrap();
+            assert_eq!(m.truncated(), !whole);
+            assert_eq!(m.answers.len() == 30, whole);
+            assert!(whole || a.len() <= 512, "{} bytes", a.len());
+        }
+    }
+
     #[test]
     fn transfers_rate_limited() {
         let e = engine();
