@@ -17,6 +17,8 @@ use tokio::{
     net::{TcpStream, UdpSocket},
 };
 
+use crate::addresses::is_global;
+
 /// One DS record, digest in binary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ds {
@@ -144,6 +146,8 @@ impl Prober {
 
     /// Up to `max_servers` addresses of `parent`'s name servers, IPv6 and
     /// IPv4 by turns: a host with one family only still has servers to ask.
+    /// Public ones only: whoever runs the parent zone picks them, and must
+    /// not make the control plane query the networks it sits in.
     async fn parent_servers(&self, parent: &Name) -> Result<Vec<SocketAddr>, String> {
         let answer = self.resolve(parent, rtype::NS).await?;
         let m = answer.msg();
@@ -174,14 +178,16 @@ impl Prober {
                         (rtype::AAAA, 16) => <[u8; 16]>::try_from(rd).unwrap().into(),
                         _ => continue,
                     };
-                    addrs.push(SocketAddr::new(ip, self.port));
+                    if is_global(ip) {
+                        addrs.push(SocketAddr::new(ip, self.port));
+                    }
                 }
             }
         }
         let addrs = by_turns(v6, v4, self.max_servers);
         if addrs.is_empty() {
             let names: Vec<String> = names.iter().map(Name::to_string).collect();
-            return Err(format!("no address for {}", names.join(", ")));
+            return Err(format!("no public address for {}", names.join(", ")));
         }
         Ok(addrs)
     }
@@ -398,6 +404,85 @@ mod tests {
             resolv_conf_servers("# x\nsearch lan\nnameserver 127.0.0.53\nnameserver ::1\n"),
             ["127.0.0.53:53", "[::1]:53"]
         );
+    }
+
+    /// A resolver on 127.0.0.1 that gives `evil.example` one name server
+    /// with the addresses `v4` and `v6`.
+    async fn resolver(v4: &'static [&'static str], v6: &'static [&'static str]) -> Prober {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buf = [0; 512];
+            while let Ok((n, peer)) = socket.recv_from(&mut buf).await {
+                let (name, end) = Name::parse(&buf[..n], wire::HEADER_LEN).unwrap();
+                let t = wire::u16_at(&buf, end);
+                let rdatas: Vec<Vec<u8>> = match t {
+                    rtype::SOA => vec![vec![0; 22]],
+                    rtype::NS => vec![
+                        Name::from_text("ns.evil.example.")
+                            .unwrap()
+                            .as_bytes()
+                            .into(),
+                    ],
+                    rtype::A => v4
+                        .iter()
+                        .map(|a| a.parse::<std::net::Ipv4Addr>().unwrap().octets().into())
+                        .collect(),
+                    _ => v6
+                        .iter()
+                        .map(|a| a.parse::<std::net::Ipv6Addr>().unwrap().octets().into())
+                        .collect(),
+                };
+                // The question without the OPT record, then the answers.
+                let mut out = buf[..end + 4].to_vec();
+                out[2..12].copy_from_slice(&[0x81, 0x80, 0, 1, 0, rdatas.len() as u8, 0, 0, 0, 0]);
+                for rd in rdatas {
+                    out.extend_from_slice(name.as_bytes());
+                    out.extend_from_slice(&t.to_be_bytes());
+                    out.extend_from_slice(&[0, 1, 0, 0, 0, 60]);
+                    out.extend_from_slice(&(rd.len() as u16).to_be_bytes());
+                    out.extend_from_slice(&rd);
+                }
+                socket.send_to(&out, peer).await.unwrap();
+            }
+        });
+        Prober::new(vec![addr.to_string()])
+    }
+
+    #[tokio::test]
+    async fn only_public_servers_are_asked() {
+        let parent = Name::from_text("evil.example.").unwrap();
+        let p = resolver(
+            &[
+                "127.0.0.1",
+                "10.1.2.3",
+                "192.168.0.1",
+                "172.16.0.1",
+                "9.9.9.9",
+            ],
+            &[
+                "::1",
+                "fd00::1",
+                "fe80::1",
+                "::ffff:10.1.2.3",
+                "2620:fe::fe",
+            ],
+        )
+        .await;
+        let want: [SocketAddr; 2] = [
+            "[2620:fe::fe]:53".parse().unwrap(),
+            "9.9.9.9:53".parse().unwrap(),
+        ];
+        assert_eq!(p.parent_servers(&parent).await.unwrap(), want);
+
+        // None left: the lookup fails without a packet to them.
+        let inside = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut p = resolver(&["127.0.0.1"], &[]).await;
+        p.port = inside.local_addr().unwrap().port();
+        p.timeout = Duration::from_millis(200);
+        let e = p.lookup("zone.evil.example").await.unwrap_err();
+        assert!(e.contains("no public address for ns.evil.example."), "{e}");
+        assert!(inside.try_recv(&mut [0; 512]).is_err(), "it was asked");
     }
 
     #[test]

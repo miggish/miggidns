@@ -76,7 +76,8 @@ When the parent has a matching DS, the status turns `secure`.
 
 `parent.state` is what the last lookup found: `absent`, `valid` or `mismatch`, and
 `parent.error` says why a lookup failed. The control plane finds the parent through the
-resolvers of `--dnssec-resolver`.
+resolvers of `--dnssec-resolver` and asks the parent's nameservers at their public addresses
+only.
 
 ## Key rollovers
 

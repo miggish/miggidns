@@ -1,4 +1,4 @@
-//! Address policy for health probes and zone transfers.
+//! Address policy for health probes, zone transfers and DS lookups.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
