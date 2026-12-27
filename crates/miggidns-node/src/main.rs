@@ -34,7 +34,7 @@ use clap::{Args, Parser, Subcommand};
 use engine::Engine;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 use tracing::{error, info, warn};
 
@@ -544,10 +544,7 @@ fn start(
 
     // Sync needs the database; the server only the index.
     let applier = db::Applier::new(conn)?;
-    let syncer = Arc::new(sync::Syncer {
-        applier: Mutex::new(applier),
-        engine: engine.clone(),
-    });
+    let syncer = Arc::new(sync::Syncer::new(applier, engine.clone()));
     syncer.applier.lock().unwrap().allow_zone_drop = a.allow_zone_drop;
     let heartbeat = std::time::Duration::from_secs(a.heartbeat.max(1));
 
@@ -590,10 +587,12 @@ fn start(
                         engine.index.store(Arc::new(index));
                     }
                     Err(e) => {
+                        syncer.set_stale();
                         error!(err = %e, "Reloading zones failed; serving the zones loaded before")
                     }
                 }
                 if let Err(e) = sync::load_health(&applier.conn, &engine) {
+                    syncer.set_stale();
                     error!(err = %e, "Reloading health check states");
                 }
             }

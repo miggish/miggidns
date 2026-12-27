@@ -16,7 +16,7 @@ use std::{
     error::Error as _,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -121,11 +121,34 @@ pub fn channel(url: &str, tls: rustls::ClientConfig) -> Result<Channel, String> 
 pub struct Syncer {
     pub applier: Mutex<Applier>,
     pub engine: Arc<Engine>,
+    /// The database holds changes that could not be loaded into the engine.
+    /// Changed with the applier locked.
+    stale: AtomicBool,
 }
 
 impl Syncer {
+    pub fn new(applier: Applier, engine: Arc<Engine>) -> Syncer {
+        Syncer {
+            applier: Mutex::new(applier),
+            engine,
+            stale: AtomicBool::new(false),
+        }
+    }
+
+    /// Loading from the database failed: the next rebuild loads everything.
+    pub fn set_stale(&self) {
+        self.stale.store(true, Ordering::Relaxed);
+    }
+
+    /// Where the next stream resumes. The control plane does not send the
+    /// changes before it again, so the engine must have them: those that
+    /// could not be loaded are loaded first. Blocking.
     fn position(&self) -> Result<Position, String> {
-        self.applier.lock().unwrap().position()
+        let applier = self.applier.lock().unwrap();
+        if self.stale.load(Ordering::Relaxed) {
+            self.rebuild(&applier, Touched::All)?;
+        }
+        applier.position()
     }
 
     /// The zones whose key sets the updates need fetched first. Blocking.
@@ -176,6 +199,7 @@ impl Syncer {
         if us[..out.applied].iter().any(db::health_changed)
             && let Err(e) = load_health(&applier.conn, &self.engine)
         {
+            self.set_stale();
             out.err.get_or_insert(e);
         }
         // Transfer keys follow the settings: fetched again when they may
@@ -187,17 +211,31 @@ impl Syncer {
     }
 
     /// Drops the zones whose removal the guard has held back long enough
-    /// (all of them with --allow-zone-drop). Blocking.
+    /// (all of them with --allow-zone-drop), and loads what could not be
+    /// loaded before. Blocking.
     fn release_held(&self) -> Result<Vec<String>, String> {
         let mut applier = self.applier.lock().unwrap();
         let names = applier.release_held()?;
-        if !names.is_empty() {
+        if !names.is_empty() || self.stale.load(Ordering::Relaxed) {
             self.rebuild(&applier, Touched::Zones(names.clone()))?;
         }
         Ok(names)
     }
 
+    /// Loads the touched zones into the index, or everything while the
+    /// engine is stale.
     fn rebuild(&self, applier: &Applier, touched: Touched) -> Result<(), String> {
+        let done = if self.stale.load(Ordering::Relaxed) {
+            self.load(applier, Touched::All)
+                .and_then(|()| load_health(&applier.conn, &self.engine))
+        } else {
+            self.load(applier, touched)
+        };
+        self.stale.store(done.is_err(), Ordering::Relaxed);
+        done
+    }
+
+    fn load(&self, applier: &Applier, touched: Touched) -> Result<(), String> {
         let conn = &applier.conn;
         match touched {
             Touched::All => {
@@ -1222,10 +1260,54 @@ mod tests {
             crate::dnssec::KeyStore::new("/nonexistent"),
             None,
         ));
-        Syncer {
-            applier: Mutex::new(Applier::new(conn).unwrap()),
-            engine,
+        Syncer::new(Applier::new(conn).unwrap(), engine)
+    }
+
+    /// A change that is stored but cannot be loaded is served once it can
+    /// be: before the next stream, which resumes after it, and with the
+    /// minutely release of held zones.
+    #[test]
+    fn failed_rebuild_is_made_up_for() {
+        let dir = std::env::temp_dir().join(format!("miggidns-stale-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let syncer = test_syncer(&dir.join("dns.db"));
+        let sql = |s: &str| {
+            syncer
+                .applier
+                .lock()
+                .unwrap()
+                .conn
+                .execute_batch(s)
+                .unwrap()
+        };
+        let served = || syncer.engine.index.load().zones.len();
+        for (i, name) in ["a.net", "b.net"].into_iter().enumerate() {
+            // Data that is no text does not load.
+            sql("CREATE TRIGGER bad AFTER INSERT ON records BEGIN
+                     UPDATE records SET data = x'ff' WHERE id = new.id; END");
+            let seq = i as u64 + 1;
+            let out = syncer.apply(
+                &[pb::SyncUpdate {
+                    zones: vec![zone(name, &[name])],
+                    seq,
+                    ..Default::default()
+                }],
+                &[],
+            );
+            assert_eq!((out.applied, out.err.is_some()), (1, true));
+            assert!(syncer.position().is_err());
+            assert!(syncer.release_held().is_err());
+            assert_eq!(served(), i);
+            sql("DROP TRIGGER bad; UPDATE records SET data = '192.0.2.1'");
+            if i == 0 {
+                assert_eq!(syncer.position().unwrap().seq, seq);
+            } else {
+                syncer.release_held().unwrap();
+            }
+            assert_eq!(served(), i + 1);
         }
+        drop(syncer);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

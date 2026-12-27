@@ -58,8 +58,10 @@ primary zone.
    or removes affected zones in a copy of the current map. It swaps in the
    completed index while holding the applier lock. Health decisions load
    separately. SQLite commits before this rebuild, so a rebuild error can
-   leave the stored position ahead of the live index. Recovery from that
-   specific failure is unverified. A normal [restart](crates/miggidns-node/src/main.rs)
+   leave the stored position ahead of the live index. The node then loads
+   everything from SQLite before it resumes the stream, and tries again
+   every minute. See [`failed_rebuild_is_made_up_for`](crates/miggidns-node/src/sync.rs).
+   A normal [restart](crates/miggidns-node/src/main.rs)
    loads the index from SQLite before serving. See [`sync` and
    `survives_control_plane_outage`](crates/miggidns-e2e/tests/node.rs).
 
