@@ -7,6 +7,7 @@ use crate::{
     engine::{Engine, MAX_TCP_MESSAGE, Outcome, PerSource, Scratch, Transport, UpstreamAnswer},
     stats::{LogLimit, Shard},
     transfer::Stream,
+    udp::{self, Local},
     wire::{self, Name},
 };
 use miggidns_dns::xfr;
@@ -23,7 +24,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream, UdpSocket},
+    net::{TcpListener, TcpStream},
     sync::watch,
 };
 use tracing::{error, info, warn};
@@ -246,8 +247,8 @@ async fn serve_thread(
     // share would be read by every thread for every datagram.
     let (draining, draining_rx) = watch::channel(false);
     let shard = engine.stats.shard();
-    for (_, s) in socks.udp {
-        match UdpSocket::from_std(s) {
+    for (addr, s) in socks.udp {
+        match udp::Socket::new(s, addr) {
             Ok(s) => {
                 tokio::task::spawn_local(udp_loop(
                     engine.clone(),
@@ -294,7 +295,7 @@ async fn serve_thread(
 
 async fn udp_loop(
     engine: Arc<Engine>,
-    sock: Rc<UdpSocket>,
+    sock: Rc<udp::Socket>,
     pending: Rc<Cell<usize>>,
     shard: Arc<Shard>,
     mut draining: watch::Receiver<bool>,
@@ -305,14 +306,14 @@ async fn udp_loop(
     let drained = draining.wait_for(|d| *d);
     tokio::pin!(drained);
     loop {
-        // recv_from is cancel safe: a datagram is either read and answered
+        // recv is cancel safe: a datagram is either read and answered
         // here or left in the socket for the process that serves on.
         let received = tokio::select! {
             biased;
             _ = &mut drained => return,
-            r = sock.recv_from(&mut buf) => r,
+            r = sock.recv(&mut buf) => r,
         };
-        let (n, peer) = match received {
+        let (n, peer, local) = match received {
             Ok(r) => r,
             Err(e) => {
                 // ICMP errors from earlier sends surface here; keep serving.
@@ -328,7 +329,7 @@ async fn udp_loop(
             &mut scratch,
             &mut out,
         ) {
-            Outcome::Reply => send_udp(&sock, &out, peer).await,
+            Outcome::Reply => send_udp(&sock, &out, peer, local).await,
             Outcome::Drop => {}
             Outcome::Upstream(name, qtype) => {
                 if pending.get() >= MAX_PENDING {
@@ -358,7 +359,7 @@ async fn udp_loop(
                     )
                     .await
                     {
-                        send_udp(&sock, &out, peer).await;
+                        send_udp(&sock, &out, peer, local).await;
                     }
                     pending.set(pending.get() - 1);
                 });
@@ -379,7 +380,7 @@ async fn udp_loop(
                 tokio::task::spawn_local(async move {
                     let mut out = Vec::new();
                     forward(&engine, &pkt, peer, &mut out).await;
-                    send_udp(&sock, &out, peer).await;
+                    send_udp(&sock, &out, peer, local).await;
                     pending.set(pending.get() - 1);
                 });
             }
@@ -389,15 +390,9 @@ async fn udp_loop(
     }
 }
 
-async fn send_udp(sock: &UdpSocket, out: &[u8], peer: SocketAddr) {
-    match sock.try_send_to(out, peer) {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-            if let Err(e) = sock.send_to(out, peer).await {
-                error!(err = %e, "Failed to write reply");
-            }
-        }
-        Err(e) => error!(err = %e, peer = %peer, "Failed to write reply"),
+async fn send_udp(sock: &udp::Socket, out: &[u8], peer: SocketAddr, local: Local) {
+    if let Err(e) = sock.send(out, peer, local).await {
+        error!(err = %e, peer = %peer, "Failed to write reply");
     }
 }
 

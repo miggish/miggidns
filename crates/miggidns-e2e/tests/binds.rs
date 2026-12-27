@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use miggidns_e2e::{ControlPlane, Options, TestDb, free_port};
+use miggidns_e2e::{ControlPlane, Node, Options, TestDb, free_port};
 use tokio::net::TcpStream;
 
 fn bin(key: &str) -> String {
@@ -218,4 +218,38 @@ fn node_check_refuses_overlap() {
     let text = text(&out);
     assert!(!out.status.success(), "{text}");
     assert!(text.contains("overlap"), "{text}");
+}
+
+/// A node that listens on every address answers from the one asked, over
+/// UDP too: `dig` drops an answer from another address.
+#[tokio::test]
+async fn a_wildcard_answers_from_the_address_asked() {
+    for wildcard in ["", "0.0.0.0", "[::]"] {
+        let mut node = Node::new();
+        let addr = node.dns_addr();
+        let path = node.config_path();
+        let config = std::fs::read_to_string(&path).unwrap();
+        let listen = format!("{wildcard}:{}", addr.port());
+        std::fs::write(&path, config.replace(&addr.to_string(), &listen)).unwrap();
+        node.configure("mode = \"standalone\"");
+        node.start();
+        node.wait_log("Standalone mode", 1, Duration::from_secs(5))
+            .await;
+        for (from, to) in [("127.0.0.1", "127.0.0.3"), ("::1", "::1")] {
+            if wildcard == "0.0.0.0" && from == "::1" {
+                continue;
+            }
+            let out = Command::new("dig")
+                .args(["-r", "-b", from, &format!("@{to}")])
+                .args(["-p", &addr.port().to_string()])
+                .args(["+notcp", "+tries=1", "+time=2", "www.example.test.", "A"])
+                .output()
+                .expect("run dig");
+            let answer = text(&out);
+            assert!(
+                answer.contains("status: REFUSED"),
+                "{listen} {to}: {answer}"
+            );
+        }
+    }
 }

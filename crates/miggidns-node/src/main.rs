@@ -22,6 +22,7 @@ mod stats;
 mod sync;
 mod systemd;
 mod transfer;
+mod udp;
 mod zone;
 
 use miggidns_dns::{rdata, wire};
