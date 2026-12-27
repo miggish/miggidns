@@ -328,9 +328,12 @@ pub async fn ensure_change_logs(db: &DatabaseConnection) -> Result<(), DbErr> {
 /// Deletes the entries made before `before`. Per pool the newest of them
 /// becomes the floor: a node at or past it resumes, one behind it gets a
 /// snapshot. Returns how many entries went.
+///
+/// Each statement commits on its own and holds the lock of one pool row at
+/// most, never while it waits for another lock: writes lock several pools
+/// in id order, and an account's deletion locks entries before their pool.
 pub async fn prune(db: &DatabaseConnection, before: time::OffsetDateTime) -> Result<u64, DbErr> {
-    let tx = db.begin().await?;
-    let floors = tx
+    let floors = db
         .query_all_raw(statement(
             "SELECT c.pool_id, c.seq, c.hash FROM changes c
              JOIN (SELECT pool_id, MAX(seq) AS seq FROM changes WHERE created_at < $1
@@ -346,7 +349,7 @@ pub async fn prune(db: &DatabaseConnection, before: time::OffsetDateTime) -> Res
         let hash: Option<Vec<u8>> = f.try_get("", "hash")?;
         // Floor first: a node checking its position meanwhile then finds the
         // floor at or past the entries that are about to go.
-        tx.execute_raw(statement(
+        db.execute_raw(statement(
             "UPDATE pools SET log_floor = $2, log_floor_hash = $3, updated_at = $4
              WHERE id = $1 AND log_floor < $2",
             [
@@ -357,15 +360,17 @@ pub async fn prune(db: &DatabaseConnection, before: time::OffsetDateTime) -> Res
             ],
         ))
         .await?;
-        pruned += tx
+        // An entry that is locked is being deleted with its pool.
+        pruned += db
             .execute_raw(statement(
-                "DELETE FROM changes WHERE pool_id = $1 AND seq <= $2",
+                "DELETE FROM changes WHERE pool_id = $1 AND seq IN
+                     (SELECT seq FROM changes WHERE pool_id = $1 AND seq <= $2
+                      FOR UPDATE SKIP LOCKED)",
                 [pool.into(), seq.into()],
             ))
             .await?
             .rows_affected();
     }
-    tx.commit().await?;
     Ok(pruned)
 }
 

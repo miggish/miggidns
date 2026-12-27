@@ -334,3 +334,117 @@ async fn one_accounts_burst_does_not_starve_others() {
         "another account waited {slowest:?}"
     );
 }
+
+/// Trimming the change log never holds one lock while it waits for another:
+/// neither writes that lock several pools nor an account's deletion, which
+/// locks the entries before the pools, can end in a deadlock with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn trimming_the_change_log_holds_no_other_lock() {
+    const WITHIN: Duration = Duration::from_secs(20);
+    let db = TestDb::new().await;
+    let mut cp = ControlPlane::start(&db).await;
+    let instance = Instance::set_up(&cp).await;
+    let admin = instance.instance_admin.clone();
+    let other = admin.create_account_for("other").await.unwrap().id;
+    let accounts = [instance.account.id.clone(), other];
+    let (mut writer, pg) = (db.client().await, db.client().await);
+    let pools: Vec<String> = pg
+        .query("SELECT id FROM pools ORDER BY id", &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(pools.len(), 2, "one of each account");
+
+    // Whichever pool the trimming comes to last, one round holds that one.
+    // It runs when the control plane starts.
+    for (round, held) in pools.iter().enumerate() {
+        for account in &accounts {
+            let name = format!("r{round}.{account}.example");
+            admin.create_zone(account, &NewZone { name }).await.unwrap();
+        }
+        cp.stop().await;
+        pg.execute(
+            "UPDATE changes SET created_at = now() - interval '30 days'",
+            &[],
+        )
+        .await
+        .unwrap();
+        let tx = writer.transaction().await.unwrap();
+        tx.execute("SELECT id FROM pools WHERE id = $1 FOR UPDATE", &[held])
+            .await
+            .unwrap();
+        cp.restart().await;
+        let deadline = Instant::now() + WITHIN;
+        while pg
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+                     AND wait_event_type = 'Lock' AND query LIKE '%SET log_floor%'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get::<_, i64>(0)
+            == 0
+        {
+            assert!(Instant::now() < deadline, "the trimming never waited");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tx.execute("SELECT id FROM pools FOR UPDATE NOWAIT", &[])
+            .await
+            .unwrap_or_else(|e| panic!("round {round}: the trimming holds a pool: {e:?}"));
+        tx.commit().await.unwrap();
+        trimmed(&pg, "", WITHIN).await;
+    }
+
+    // As an account's deletion does: the entries of a pool, then the pool.
+    let held = &pools[0];
+    for account in &accounts {
+        let name = format!("last.{account}.example");
+        admin.create_zone(account, &NewZone { name }).await.unwrap();
+    }
+    cp.stop().await;
+    pg.execute(
+        "UPDATE changes SET created_at = now() - interval '30 days'",
+        &[],
+    )
+    .await
+    .unwrap();
+    let tx = writer.transaction().await.unwrap();
+    tx.execute("DELETE FROM changes WHERE pool_id = $1", &[held])
+        .await
+        .unwrap();
+    cp.restart().await;
+    // Done with both pools: the floors are set, the other's entries gone.
+    trimmed(&pg, held, WITHIN).await;
+    tx.execute(
+        "SELECT id FROM pools WHERE id = $1 FOR UPDATE NOWAIT",
+        &[held],
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Waits until every pool's floor is its newest entry and no entry is left
+/// but those of the pool `except`.
+async fn trimmed(pg: &tokio_postgres::Client, except: &str, within: Duration) {
+    let deadline = Instant::now() + within;
+    loop {
+        let left: i64 = pg
+            .query_one(
+                "SELECT (SELECT count(*) FROM pools WHERE log_floor < log_seq)
+                     + (SELECT count(*) FROM changes WHERE pool_id <> $1)",
+                &[&except],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        if left == 0 {
+            return;
+        }
+        assert!(Instant::now() < deadline, "not trimmed: {left} left");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
