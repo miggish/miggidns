@@ -687,7 +687,8 @@ async fn decidable(db: &impl ConnectionTrait, ids: &[String]) -> Result<Vec<Deci
 /// Decides the checks `ids` again and writes what changed: each account's
 /// under its lock, where the decision is made again from what is stored
 /// then, so that two processes never write one change twice. Checks whose
-/// decision stays are not written at all.
+/// decision stays are not written at all. An account that fails is logged
+/// and left to the next sweep; the others are decided all the same.
 pub async fn evaluate(
     db: &DatabaseConnection,
     wakes: &Wakes,
@@ -717,7 +718,12 @@ pub async fn evaluate(
             Ok(()) => {}
             // Deleted meanwhile: nothing to decide.
             Err(e) if e.status == StatusCode::NOT_FOUND => {}
-            Err(e) => return Err(e),
+            Err(e) => {
+                tracing::error!(
+                    account,
+                    "health checks: failed to decide the account's: {e}"
+                );
+            }
         }
     }
     Ok(())

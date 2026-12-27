@@ -1000,3 +1000,64 @@ async fn checks_follow_the_served_zones() {
     serve(&["other.example"]).await;
     node_has(&nodes[0], &[&c_up, &c_down]).await;
 }
+
+/// An account whose decisions cannot be stored does not keep the checks of
+/// the others from being decided.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_accounts_failure_does_not_stop_the_others() {
+    let db = TestDb::new().await;
+    let cp = start_cp(&db, &[]).await;
+    let (instance, nodes) = with_nodes(&cp, 0).await;
+    assert!(nodes.is_empty());
+    let (bea, other) = instance.other_account(&cp, "bea", "other").await;
+    // A node that is registered but does not run: its views are written
+    // below, for both accounts at once, so that one sweep decides them.
+    let key = instance
+        .admin
+        .client
+        .create_setup_key(
+            &instance.account.id,
+            &NewSetupKey {
+                name: "views".into(),
+                ..NewSetupKey::default()
+            },
+        )
+        .await
+        .unwrap();
+    Node::new().register(&key.join_token, "views");
+    let mut accounts = [
+        (&instance.admin.client, instance.account.id.as_str()),
+        (&bea.client, other.id.as_str()),
+    ];
+    // The sweep takes the accounts by id: the first one is to fail.
+    accounts.sort_by_key(|(_, id)| *id);
+    let mut checks = Vec::new();
+    for (client, account) in accounts {
+        let check = NewHealthCheck {
+            interval: 60,
+            ..http_check("web", "http://127.0.0.1:9/")
+        };
+        checks.push(client.create_health_check(account, &check).await.unwrap());
+    }
+    let pg = db.client().await;
+    pg.batch_execute(&format!(
+        "BEGIN;
+         ALTER TABLE audit_log ADD CONSTRAINT reject_first
+             CHECK (action <> 'health.state' OR account_id <> '{}');
+         INSERT INTO health_views
+             (check_id, node_id, healthy, checked_at, error, latency_ms, reported_at)
+             SELECT c.id, n.id, false, now(), '', 1, now() FROM health_checks c, nodes n;
+         COMMIT;",
+        accounts[0].1
+    ))
+    .await
+    .unwrap();
+
+    state_is(accounts[1].0, accounts[1].1, &checks[1].id, false).await;
+    let failed = accounts[0]
+        .0
+        .get_health_check(accounts[0].1, &checks[0].id)
+        .await
+        .unwrap();
+    assert_eq!(failed.state.healthy, None);
+}
