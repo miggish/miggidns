@@ -1,13 +1,11 @@
-use super::{
-    Engine, Name, QNAME, Scratch, Zone, ZoneKey, find_cut, in_zone, push_set, rdata, rtype, wire,
-};
+use super::{Engine, Name, QNAME, Scratch, Zone, ZoneKey, push_set, rdata, rtype, wire};
 use tracing::error;
 
 impl Engine {
     /// Fills the additional section with the A and AAAA records of the
     /// names that the NS, MX and SRV records of the answer point to (RFC
     /// 1034 4.3.2, RFC 2782), so the resolver need not ask for them. Only
-    /// names this zone is authoritative for: not below a cut, and no
+    /// names this zone is authoritative for (authoritative_rel), and no
     /// wildcard expansions or ALIAS lookups. Pools answer as they would to
     /// a query for the name. Signed when the answer is.
     pub(super) fn target_addresses(&self, z: &Zone, kd: Option<&ZoneKey>, s: &mut Scratch) {
@@ -29,12 +27,9 @@ impl Engine {
                 continue;
             }
             seen.push(lower.clone());
-            let Some(trel) = in_zone(lower.as_bytes(), &z.name) else {
+            let Some(trel) = self.authoritative_rel(z, &lower) else {
                 continue;
             };
-            if find_cut(z, trel).is_some() {
-                continue;
-            }
             let Some(node) = z.node(trel) else { continue };
             let owner = s.resp.name(target);
             for t in [rtype::A, rtype::AAAA] {

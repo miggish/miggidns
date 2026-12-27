@@ -841,8 +841,18 @@ impl Engine {
         }
     }
 
+    /// The part of name (lower case) relative to z, if z is authoritative
+    /// for it: not in a delegated subtree, nor in a child zone served here
+    /// too, which z need not delegate.
+    fn authoritative_rel<'n>(&self, z: &Zone, name: &'n Name) -> Option<&'n [u8]> {
+        let rel = in_zone(name.as_bytes(), &z.name)?;
+        let index = self.index.load();
+        let (closest, _) = index.find_zone(name.as_bytes())?;
+        (closest.name == z.name && find_cut(z, rel).is_none()).then_some(rel)
+    }
+
     /// Follows a CNAME at the end of the answer inside the zone, up to 8
-    /// hops, never into a delegated subtree.
+    /// hops, never into a delegated subtree or a child zone.
     fn chase_cname(
         &self,
         z: &Zone,
@@ -865,12 +875,9 @@ impl Engine {
             );
             let lower = target.to_lowercase();
             // Out of zone: the resolver takes it from here.
-            let Some(rel) = in_zone(lower.as_bytes(), &z.name) else {
+            let Some(rel) = self.authoritative_rel(z, &lower) else {
                 return Ok(());
             };
-            if find_cut(z, rel).is_some() {
-                return Ok(());
-            }
             match lookup(z, rel, qtype) {
                 Lookup::Alias(node) => {
                     let owner = s.resp.name(target);

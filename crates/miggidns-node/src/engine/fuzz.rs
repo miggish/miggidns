@@ -1329,6 +1329,80 @@ fn target_addresses_in_additional() {
     assert!(m.sections[2].is_empty());
 }
 
+/// Records of a zone below the apex of a child zone served here too are
+/// hidden, also from the CNAMEs, MX and SRV of the parent that point there.
+/// The parent has no NS records for the child.
+#[test]
+fn targets_in_a_served_child() {
+    let mut parent = vec![
+        rec("www", rtype::CNAME, "app.kid.par.test"),
+        rec("apex", rtype::CNAME, "kid.par.test"),
+        rec("two", rtype::CNAME, "www.par.test"),
+        rec("near", rtype::CNAME, "host.par.test"),
+        rec("host", rtype::A, "192.0.2.1"),
+        rec("mail", rtype::MX, "10 app.kid.par.test"),
+        rec("mail", rtype::MX, "20 host.par.test"),
+        rec("_sip._tcp", rtype::SRV, "1 1 5060 app.kid.par.test"),
+        rec("kid", rtype::A, "192.0.2.66"),
+        rec("app.kid", rtype::A, "192.0.2.66"),
+    ];
+    let mut child = vec![
+        rec("", rtype::A, "192.0.2.5"),
+        rec("app", rtype::A, "192.0.2.5"),
+    ];
+    let mut idx = Index::default();
+    for (name, recs) in [("par.test", &mut parent), ("kid.par.test", &mut child)] {
+        let row = ZoneRow {
+            name: name.into(),
+            serial: 1,
+            ..Default::default()
+        };
+        idx.insert(Zone::build(&row, recs).unwrap());
+    }
+    let cfg = Config {
+        nsid: Vec::new(),
+        dnssec: false,
+        soa: SoaConfig::default(),
+        forward: None,
+    };
+    let e = Engine::new(idx, cfg, KeyStore::new("/nonexistent"), None);
+    let peer: SocketAddr = "192.0.2.99:5353".parse().unwrap();
+    let mut s = Scratch::default();
+    let mut out = Vec::new();
+    // The owners and types of the answer and of the additional section.
+    let mut ask = |name: &str, t: u16| {
+        let q = query(name, t, None, &[]);
+        let o = e.handle(&q, peer, Transport::Udp, None, &mut s, &mut out);
+        assert_eq!(o, Outcome::Reply);
+        let m = Msg::parse(&out);
+        assert_eq!(m.rcode, rcode::NOERROR, "{name}");
+        let [answer, _, additional] = m.sections.map(|sec| {
+            sec.into_iter()
+                .map(|r| (r.0, r.1))
+                .collect::<Vec<(String, u16)>>()
+        });
+        (answer, additional)
+    };
+    let r = |o: &str, t: u16| (o.to_string(), t);
+
+    // The resolver asks for the target itself, and the child answers.
+    let (cname, a) = (rtype::CNAME, rtype::A);
+    assert_eq!(ask("www.par.test", a).0, [r("www.par.test.", cname)]);
+    assert_eq!(ask("apex.par.test", a).0, [r("apex.par.test.", cname)]);
+    assert_eq!(
+        ask("two.par.test", a).0,
+        [r("two.par.test.", cname), r("www.par.test.", cname)]
+    );
+    // Within the zone the answer goes on to the address.
+    assert_eq!(
+        ask("near.par.test", a).0,
+        [r("near.par.test.", cname), r("host.par.test.", a)]
+    );
+
+    assert_eq!(ask("mail.par.test", rtype::MX).1, [r("host.par.test.", a)]);
+    assert_eq!(ask("_sip._tcp.par.test", rtype::SRV).1, []);
+}
+
 /// A failed ALIAS lookup is answered SERVFAIL from the failure cache
 /// while it lasts, without asking upstream again.
 #[test]
