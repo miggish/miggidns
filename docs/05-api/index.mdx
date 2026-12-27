@@ -127,6 +127,7 @@ Errors are JSON with the message and the status:
 | `402` | An account restriction. Read `error.code` for `account_paused`, `zone_limit`, `health_check_limit` or `zone_not_served`. Older servers may omit the code. |
 | `403` | The token's scope or account does not allow it (`Forbidden`) |
 | `404` | The account, zone or other object does not exist. A path no route has answers `404 page not found` as plain text |
+| `408` | The body did not arrive within 2 minutes |
 | `409` | It clashes with what is there, such as a record next to a CNAME or a zone that exists |
 | `413` | The body is too large |
 | `503` | The database does not answer, or DNSSEC is not set up on the control plane |

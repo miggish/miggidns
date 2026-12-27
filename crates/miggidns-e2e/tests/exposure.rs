@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use miggidns_e2e::{ControlPlane, Options, TestDb};
+use miggidns_e2e::{ControlPlane, Instance, Options, TestDb};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -138,6 +138,63 @@ async fn slow_headers_are_cut_off() {
     );
 
     assert_eq!(healthz(port).await, Some(200));
+}
+
+/// A request body that stops, or comes a byte at a time, is given up after
+/// the body timeout: neither its handler nor its connection is held for
+/// good. One that takes its time but arrives is answered.
+#[tokio::test]
+async fn slow_bodies_are_cut_off() {
+    let db = TestDb::new().await;
+    let cp = start(&db, &["--http-body-timeout=2s"]).await;
+    let port = http_port(&cp);
+    let instance = Instance::set_up(&cp).await;
+    let body = format!(r#"{{"name":"slow.example"{}}}"#, " ".repeat(100));
+    let header = format!(
+        "POST /accounts/{}/zones HTTP/1.1\r\nHost: cp\r\nAuthorization: Bearer {}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        instance.account.id,
+        instance.admin.token,
+        body.len()
+    );
+
+    let mut stopped = connect(port).await;
+    stopped.write_all(header.as_bytes()).await.unwrap();
+    stopped.write_all(&body.as_bytes()[..10]).await.unwrap();
+    let mut trickled = connect(port).await;
+    trickled.write_all(header.as_bytes()).await.unwrap();
+    let (mut answer, mut feed) = trickled.into_split();
+    let bytes = body.clone().into_bytes();
+    let feeder = tokio::spawn(async move {
+        // 10 s for all of it.
+        for byte in bytes {
+            if feed.write_all(&[byte]).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    });
+    let started = Instant::now();
+    let mut buf = [0u8; 4096];
+    let n = tokio::time::timeout(Duration::from_secs(5), answer.read(&mut buf))
+        .await
+        .expect("no answer to a trickled body")
+        .unwrap();
+    let text = String::from_utf8_lossy(&buf[..n]);
+    assert!(text.starts_with("HTTP/1.1 408 "), "{text}");
+    assert!(started.elapsed() >= Duration::from_millis(1500));
+    assert_eq!(read_status(&mut stopped).await, Some(408));
+    assert!(
+        closed_within(&mut stopped, Duration::from_secs(4)).await,
+        "a connection with half a body still open"
+    );
+    feeder.abort();
+
+    let mut late = connect(port).await;
+    late.write_all(header.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    late.write_all(body.as_bytes()).await.unwrap();
+    assert_eq!(read_status(&mut late).await, Some(201));
 }
 
 /// A connection that never sends a byte is closed after the header timeout

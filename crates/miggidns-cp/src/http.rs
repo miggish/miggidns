@@ -7,14 +7,18 @@ use std::{
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     pin::{Pin, pin},
-    sync::{Arc, Mutex},
-    task::{Context, Poll},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll, ready},
     time::{Duration, Instant},
 };
 
 use axum::{
     Json, Router,
     http::{Request, StatusCode},
+    response::IntoResponse,
     routing::{delete, get, patch, post},
 };
 use hyper::body::Incoming;
@@ -52,6 +56,8 @@ pub struct ConnLimits {
     pub per_ip: usize,
     /// From a request's first byte to the end of its header.
     pub header_timeout: Duration,
+    /// From the end of a request's header to the end of its body.
+    pub body_timeout: Duration,
     /// Without a request in progress and without traffic.
     pub idle_timeout: Duration,
 }
@@ -62,6 +68,8 @@ impl ConnLimits {
     /// address, whose bursts would be cut.
     pub const DEFAULT_PER_IP: usize = 0;
     pub const DEFAULT_HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+    /// The largest body, a zone import of 8 MiB, at 0.6 Mbit/s.
+    pub const DEFAULT_BODY_TIMEOUT: Duration = Duration::from_secs(120);
     /// Longer than the API gateway keeps an unused connection (60 s): it
     /// never sends a request on one the control plane is just closing.
     pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -242,9 +250,26 @@ async fn serve_connection(
         hyper::service::service_fn(move |request: Request<Incoming>| {
             let busy = activity.request();
             let mut router = router.clone();
+            let late = Arc::new(AtomicBool::new(false));
+            let request = request.map(|body| {
+                axum::body::Body::new(TimedBody {
+                    body,
+                    deadline: tokio::time::Instant::now() + conns.body_timeout,
+                    timer: None,
+                    late: late.clone(),
+                })
+            });
             async move {
+                let mut response = router.call(request).await?;
+                // The handler only saw a body that broke off.
+                if late.load(Ordering::Relaxed) {
+                    response = ApiError::new(
+                        StatusCode::REQUEST_TIMEOUT,
+                        "the request body took too long",
+                    )
+                    .into_response();
+                }
                 // Then sending until the body is sent, not only its head.
-                let response = router.call(request).await?;
                 let sending = busy.sending();
                 Ok::<_, Infallible>(response.map(|body| {
                     axum::body::Body::new(BusyBody {
@@ -323,7 +348,8 @@ impl Drop for SourceSlot {
 ///   start for the first one), not from the end of the last answer: hyper's own
 ///   header timeout runs from there, which would close idle kept-alive
 ///   connections as soon as half-sent requests.
-/// - While a handler runs, nothing is timed.
+/// - While a handler runs, nothing is timed here; the request body it waits for
+///   has a deadline of its own ([`TimedBody`]).
 /// - While only answers are being sent, the idle timeout runs from the last
 ///   byte written: a client that stops reading is cut off.
 /// - Otherwise it runs from the last request's start or end. Bytes that are no
@@ -465,6 +491,47 @@ impl Drop for Sending {
         let mut s = self.0.state();
         s.bodies -= 1;
         s.quiet_since = Instant::now();
+    }
+}
+
+/// A request body that fails, and sets `late`, when the handler waits for
+/// more of it past the deadline. The other requests of an HTTP/2 connection
+/// go on.
+struct TimedBody {
+    body: Incoming,
+    deadline: tokio::time::Instant,
+    /// Set once the body has to be waited for.
+    timer: Option<Pin<Box<tokio::time::Sleep>>>,
+    late: Arc<AtomicBool>,
+}
+
+impl hyper::body::Body for TimedBody {
+    type Data = axum::body::Bytes;
+    type Error = axum::BoxError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        let this = &mut *self;
+        if let Poll::Ready(frame) = Pin::new(&mut this.body).poll_frame(cx) {
+            return Poll::Ready(frame.map(|f| f.map_err(Into::into)));
+        }
+        let deadline = this.deadline;
+        let timer = this
+            .timer
+            .get_or_insert_with(|| Box::pin(tokio::time::sleep_until(deadline)));
+        ready!(timer.as_mut().poll(cx));
+        this.late.store(true, Ordering::Relaxed);
+        Poll::Ready(Some(Err("the request body took too long".into())))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
     }
 }
 
@@ -808,6 +875,7 @@ mod tests {
         max: 1,
         per_ip: 0,
         header_timeout: Duration::from_secs(10),
+        body_timeout: Duration::from_secs(120),
         idle_timeout: Duration::from_secs(120),
     };
     const HEADER: Option<&str> = Some("the request header took too long");

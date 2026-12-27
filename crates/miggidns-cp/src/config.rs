@@ -82,6 +82,11 @@ pub struct Start {
     #[arg(long, hide = true)]
     http_header_timeout: Option<String>,
 
+    /// How long a request's body may take to arrive, from the end of its
+    /// header (default 2m); for tests only
+    #[arg(long, hide = true)]
+    http_body_timeout: Option<String>,
+
     /// How long an HTTP connection may sit without a request (default 2m);
     /// for tests only
     #[arg(long, hide = true)]
@@ -390,6 +395,8 @@ impl Start {
             per_ip: self.http_max_connections_per_ip,
             header_timeout: duration_flag("--http-header-timeout", self.http_header_timeout)?
                 .unwrap_or(ConnLimits::DEFAULT_HEADER_TIMEOUT),
+            body_timeout: duration_flag("--http-body-timeout", self.http_body_timeout)?
+                .unwrap_or(ConnLimits::DEFAULT_BODY_TIMEOUT),
             idle_timeout: duration_flag("--http-idle-timeout", self.http_idle_timeout)?
                 .unwrap_or(ConnLimits::DEFAULT_IDLE_TIMEOUT),
         };
