@@ -552,10 +552,24 @@ async fn updates_reach_the_zone_and_the_nodes() {
     assert!(answer.message.metadata.authoritative);
     assert_eq!(txt_of(&answer.message), std::slice::from_ref(&dkim));
 
-    // BIND's nsupdate, another implementation of RFC 2136 and TSIG.
+    // BIND's nsupdate, another implementation of RFC 2136 and TSIG. It
+    // deletes a TXT record made through the API with quotes.
+    let quoted = NewRecord {
+        name: "_acme-challenge".into(),
+        record_type: ApiType::Txt,
+        ttl: 60,
+        data: "\"a token\"".into(),
+        weight: 0,
+        health_check: None,
+    };
+    f.client()
+        .create_record(f.account(), "example.com", &quoted)
+        .await
+        .unwrap();
     let script = format!(
         "server {} {}\nkey hmac-sha256:{} {}\nzone example.com.\n\
-         update add nsupdate.example.com. 60 IN A 192.0.2.9\nsend\n",
+         update add nsupdate.example.com. 60 IN A 192.0.2.9\n\
+         update delete _acme-challenge.example.com. TXT \"a token\"\nsend\n",
         f.cp.dns_update_addr().ip(),
         f.cp.dns_update_addr().port(),
         f.key.key.key_name,
@@ -578,6 +592,11 @@ async fn updates_reach_the_zone_and_the_nodes() {
         out.status,
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
+    );
+    let left = rows(f.client(), f.account(), "example.com").await;
+    assert!(
+        !left.keys().any(|r| r.starts_with("_acme-challenge ")),
+        "{left:?}"
     );
 
     // A node of the account's pool serves what the updates changed.
@@ -869,12 +888,41 @@ const SEMANTICS_ZONE: &[(&str, ApiType, &str)] = &[
     ("@", ApiType::Mx, "10 old.example.com."),
     ("www", ApiType::A, "192.0.2.1"),
     ("@", ApiType::Caa, "0 issue \"letsencrypt.org\""),
+    ("_acme", ApiType::Txt, "\"token one\""),
+    ("_acme", ApiType::Txt, "\"token \" \"two\""),
 ];
 
 fn cases(z: &str) -> Vec<Case> {
     let at = |s: &str| s.replace("{z}", z);
     let tlsa = "ab".repeat(32);
     vec![
+        Case {
+            name: "delete a TXT record by data, stored quoted",
+            prereqs: vec![],
+            updates: vec![delete_rr(&at("_acme.{z}. 0 IN TXT \"token one\""))],
+            rcode: "NOERROR",
+            gone: &["_acme TXT 300 \"token one\""],
+            added: &[],
+        },
+        Case {
+            name: "delete a TXT record by data, stored as two strings",
+            prereqs: vec![],
+            updates: vec![delete_rr(&at("_acme.{z}. 0 IN TXT \"token \" \"two\""))],
+            rcode: "NOERROR",
+            gone: &["_acme TXT 300 \"token \" \"two\""],
+            added: &[],
+        },
+        Case {
+            name: "a TXT record stored quoted is not added twice",
+            prereqs: vec![
+                rr(&at("_acme.{z}. 0 IN TXT \"token one\"")),
+                rr(&at("_acme.{z}. 0 IN TXT \"token two\"")),
+            ],
+            updates: vec![rr(&at("_acme.{z}. 300 IN TXT \"token one\""))],
+            rcode: "NOERROR",
+            gone: &[],
+            added: &[],
+        },
         Case {
             name: "delete one record by data, other spelling",
             prereqs: vec![],

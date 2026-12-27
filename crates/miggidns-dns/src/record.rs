@@ -12,6 +12,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use crate::{
     rdata,
     wire::{Display, rtype},
+    zonefile,
 };
 
 /// The largest TTL RFC 2181 allows; resolvers treat larger ones as 0.
@@ -531,6 +532,16 @@ pub fn same_data(t: u16, a: &str, b: &str) -> bool {
                 return canonical(t, x) == canonical(t, y);
             }
         }
+        // Quotes, escapes and where the text is split into strings do not
+        // count: updates and imports store the strings joined into one.
+        rtype::TXT if [a, b].iter().any(|d| d.contains(['"', '\\'])) => {
+            if let (Ok(x), Ok(y)) = (
+                zonefile::canonical_data(t, a),
+                zonefile::canonical_data(t, b),
+            ) {
+                return x == y;
+            }
+        }
         _ => {}
     }
     a == b
@@ -1025,6 +1036,31 @@ mod tests {
             assert_eq!(same_data(t, &a, &b), same, "{a:?} {b:?}");
         }
         assert!(presentation(rtype::A, "192.0.2.1").is_err());
+    }
+
+    #[test]
+    fn same_txt() {
+        let long = "x".repeat(300);
+        let split = format!("\"{}\" \"{}\"", &long[..255], &long[255..]);
+        for (a, b, same) in [
+            ("a b", "a b", true),
+            ("a b", "\"a b\"", true),
+            ("a b", "\"a \" \"b\"", true),
+            ("a b", "a\\032b", true),
+            ("say \\\"hi\\\"", "say \"hi\"", true),
+            ("\u{e9}", "\\195\\169", true),
+            (long.as_str(), split.as_str(), true),
+            ("a b", "A b", false),
+            ("a b", "a  b", false),
+            ("a b", " a b", false),
+            ("a b", "\"a\" \"b\"", false),
+            // Data that does not parse, stored before it was checked.
+            ("\"a", "\"a", true),
+            ("\"a", "a", false),
+        ] {
+            assert_eq!(same_data(rtype::TXT, a, b), same, "{a:?} {b:?}");
+            assert_eq!(same_data(rtype::TXT, b, a), same, "{b:?} {a:?}");
+        }
     }
 
     #[test]
