@@ -18,7 +18,7 @@
 //! about 2.1 s on) has no upper bound.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::LazyLock,
 };
 
@@ -241,7 +241,7 @@ pub async fn record(
     let newest = (now + Duration::minutes(5)).unix_timestamp();
     let mut last = node.stats_minute;
     let mut keep = Vec::new();
-    let mut names: Vec<String> = Vec::new();
+    let mut names: HashSet<String> = HashSet::new();
     for b in buckets {
         if b.minute % 60 != 0 || b.minute <= last || b.minute > newest {
             continue;
@@ -252,7 +252,7 @@ pub async fn record(
         }
         for z in &b.zones {
             if !names.contains(&z.zone) {
-                names.push(z.zone.clone());
+                names.insert(z.zone.clone());
             }
         }
         keep.push(b);
