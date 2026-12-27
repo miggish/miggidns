@@ -1163,6 +1163,19 @@ pub async fn add_account_sync(
     Ok(())
 }
 
+/// Whether a zone of the account is active in the pool: its nodes run the
+/// account's checks.
+pub async fn in_pool(db: &impl ConnectionTrait, account: &str, pool: &str) -> Result<bool, DbErr> {
+    let active = db
+        .query_one_raw(statement(
+            "SELECT 1 AS one FROM zone_pools zp JOIN zones z ON z.id = zp.zone_id
+             WHERE z.account_id = $1 AND zp.pool_id = $2 AND zp.state = 'active' LIMIT 1",
+            [account.into(), pool.into()],
+        ))
+        .await?;
+    Ok(active.is_some())
+}
+
 /// The removals of every check of the account, for a pool none of its
 /// zones is active in any more (`None` while one is).
 pub async fn left_pool(
@@ -1170,14 +1183,7 @@ pub async fn left_pool(
     account: &str,
     pool: &str,
 ) -> Result<Option<Vec<pb::HealthCheck>>, DbErr> {
-    let still = db
-        .query_one_raw(statement(
-            "SELECT 1 AS one FROM zone_pools zp JOIN zones z ON z.id = zp.zone_id
-             WHERE z.account_id = $1 AND zp.pool_id = $2 AND zp.state = 'active' LIMIT 1",
-            [account.into(), pool.into()],
-        ))
-        .await?;
-    if still.is_some() {
+    if in_pool(db, account, pool).await? {
         return Ok(None);
     }
     Ok(Some(removals(db, account).await?))

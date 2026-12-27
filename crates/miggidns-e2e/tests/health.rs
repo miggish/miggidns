@@ -897,3 +897,106 @@ async fn checks_beyond_the_limit_stop_and_come_back() {
     );
     all_answer(&nodes, "www.example.com", &["192.0.2.1"], within).await;
 }
+
+/// The ids of the checks the node has, sorted.
+fn node_checks(node: &Node) -> Vec<String> {
+    let db = rusqlite::Connection::open_with_flags(
+        node.db_path(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let mut rows = db.prepare("SELECT id FROM health_checks").unwrap();
+    let ids = rows.query_map([], |r| r.get(0)).unwrap();
+    let mut ids: Vec<String> = ids.map(Result::unwrap).collect();
+    ids.sort();
+    ids
+}
+
+/// Waits until the node has exactly the checks `want`.
+#[track_caller]
+fn node_has<'a>(node: &'a Node, want: &[&HealthCheck]) -> impl Future<Output = ()> + 'a {
+    let caller = std::panic::Location::caller();
+    let mut want: Vec<String> = want.iter().map(|c| c.id.clone()).collect();
+    want.sort();
+    async move {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let got = node_checks(node);
+            if got == want {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{caller}: the node has {got:?}, want {want:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+/// The nodes run an account's checks while its standing serves one of its
+/// zones there: they drop them with the last one, and get them, with those
+/// made in the meantime, with the first one served again.
+#[tokio::test(flavor = "multi_thread")]
+async fn checks_follow_the_served_zones() {
+    let db = TestDb::new().await;
+    let cp = start_cp(&db, &[]).await;
+    let (instance, nodes) = with_nodes(&cp, 1).await;
+    let (client, account) = (&instance.admin.client, instance.account.id.as_str());
+    let admin = &instance.instance_admin;
+    client
+        .create_zone(
+            account,
+            &NewZone {
+                name: "other.example".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let (up, down) = (Target::start().await, Target::start().await);
+    down.set(Mode::Failing);
+    let add = async |name: &str, target: &Target, data: &str| {
+        let check = NewHealthCheck {
+            interval: 1,
+            timeout: 1,
+            threshold: 2,
+            ..http_check(name, &target.url())
+        };
+        let check = client.create_health_check(account, &check).await.unwrap();
+        let www = NewRecord {
+            health_check: Some(check.id.clone()),
+            ..record("www", RecordType::A, 3600, data)
+        };
+        client.create_record(account, ZONE, &www).await.unwrap();
+        check
+    };
+    let serve = async |zones: &[&str]| {
+        let standing = AccountStanding {
+            served: Some(zones.iter().map(|z| z.to_string()).collect()),
+            ..AccountStanding::default()
+        };
+        admin.put_standing(account, &standing).await.unwrap();
+    };
+    let within = Duration::from_secs(60);
+    let c_up = add("up", &up, "192.0.2.1").await;
+    all_answer(&nodes, "www.example.com", &["192.0.2.1"], within).await;
+    node_has(&nodes[0], &[&c_up]).await;
+
+    // One zone still served: the checks stay. None: they go.
+    serve(&["other.example"]).await;
+    all_answer(&nodes, "www.example.com", &["REFUSED"], within).await;
+    node_has(&nodes[0], &[&c_up]).await;
+    serve(&[]).await;
+    node_has(&nodes[0], &[]).await;
+
+    // A check made while nothing is served runs once a zone is.
+    let c_down = add("down", &down, "192.0.2.2").await;
+    serve(&[ZONE]).await;
+    node_has(&nodes[0], &[&c_up, &c_down]).await;
+    all_answer(&nodes, "www.example.com", &["192.0.2.1"], within).await;
+
+    // The zone served changes to one that sorts after it: the pool is
+    // without any in between, and has the checks in the end.
+    serve(&["other.example"]).await;
+    node_has(&nodes[0], &[&c_up, &c_down]).await;
+}

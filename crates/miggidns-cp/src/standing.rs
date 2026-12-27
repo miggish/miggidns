@@ -11,8 +11,9 @@
 //! their `zone_pools` rows become `suspended` (the nodes get a Remove), and
 //! their names stay reserved in shared pools ([`crate::pools::activate`]).
 //! A zone served again (or `served` dropped) is active again and its nodes
-//! get it whole. Records of a suspended zone can still be changed; they
-//! reach no node until it is served again.
+//! get it whole. The account's health checks leave a pool with its last
+//! active zone there and come back with the first. Records of a suspended zone
+//! can still be changed; they reach no node until it is served again.
 
 use std::collections::HashSet;
 
@@ -277,7 +278,7 @@ async fn serve(
         let wanted = served
             .as_ref()
             .is_none_or(|served| served.contains(name.as_str()));
-        let (to, update) = match (state.as_str(), wanted) {
+        let (to, zone) = match (state.as_str(), wanted) {
             (zone_pool::ACTIVE, false) => (
                 zone_pool::SUSPENDED,
                 pb::Zone {
@@ -294,16 +295,26 @@ async fn serve(
             }
             _ => continue,
         };
+        let mut update = pb::SyncUpdate {
+            zones: vec![zone],
+            ..pb::SyncUpdate::default()
+        };
+        // The pool's nodes run the account's health checks while one of its
+        // zones is active there: they come with the first, go with the last.
+        if to == zone_pool::ACTIVE && !health::in_pool(tx, account, &pool).await? {
+            health::add_account_sync(tx, account, &mut update).await?;
+        }
         tx.execute_raw(statement(
             "UPDATE zone_pools SET state = $3, updated_at = now() \
              WHERE zone_id = $1 AND pool_id = $2",
             [zone_id.into(), pool.as_str().into(), to.into()],
         ))
         .await?;
-        let update = pb::SyncUpdate {
-            zones: vec![update],
-            ..pb::SyncUpdate::default()
-        };
+        if to == zone_pool::SUSPENDED
+            && let Some(gone) = health::left_pool(tx, account, &pool).await?
+        {
+            update.health_checks = gone;
+        }
         changelog::check_size(prost::Message::encoded_len(&update))?;
         append_change(tx, &pool, &update).await?;
         grown.push(pool);
