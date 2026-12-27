@@ -905,6 +905,84 @@ mod tests {
         }
     }
 
+    /// A name of over 230 bytes that ends in `end`.
+    fn long_name(c: &str, end: &str) -> String {
+        let label = c.repeat(60);
+        format!("{label}.{label}.{label}.{}.{end}", c.repeat(50))
+    }
+
+    /// An engine that serves keyed.test with a transfer key of a long name.
+    fn engine_with_long_key() -> (Engine, tsig::Key) {
+        let e = engine();
+        let key_name = long_name("k", "key.");
+        let row = ZoneRow {
+            name: "keyed.test".into(),
+            serial: 1,
+            ..Default::default()
+        };
+        let mut z = Zone::build(&row, &mut Vec::new()).unwrap();
+        z.settings = Some(Box::new(settings(&[], Some(&key_name), &[], false)));
+        let mut idx = Index::default();
+        idx.insert(z);
+        e.index.store(std::sync::Arc::new(idx));
+        let key = tsig::Key::new(&key_name, "hmac-sha512", b"right secret".to_vec()).unwrap();
+        e.transfer_keys
+            .replace(HashMap::from([("keyed.test".into(), key.clone())]));
+        (e, key)
+    }
+
+    /// With names so long that the question and the TSIG do not fit 512
+    /// bytes together, the TSIG stays: signed answers, those to a request
+    /// signed at a wrong time, and errors.
+    #[test]
+    fn long_names_and_a_tsig_keep_to_the_udp_size() {
+        let (e, right) = engine_with_long_key();
+        let wrong = tsig::Key {
+            secret: b"wrong secret".to_vec(),
+            ..right.clone()
+        };
+        let query = xfr::soa_query(&name(&long_name("q", "keyed.test.")), 7);
+        for tr in [Transport::Udp, Transport::Tcp] {
+            let mut req = query.clone();
+            let mac = tsig::sign_request(&mut req, &right, now());
+            let a = answer(ask(&e, &req, OTHER, tr));
+            let m = Message::parse(&a).unwrap();
+            tsig::verify_response(&m, &right, &mac, now()).unwrap();
+            assert_eq!(m.truncated(), tr == Transport::Udp);
+            assert_eq!(m.questions.len(), usize::from(tr == Transport::Tcp));
+            assert!(tr == Transport::Tcp || a.len() <= 512, "{}", a.len());
+
+            for (key, time, error) in [
+                (wrong.clone(), now(), tsig::BADSIG),
+                (right.clone(), now() - 3600, tsig::BADTIME),
+            ] {
+                let mut req = query.clone();
+                tsig::sign_request(&mut req, &key, time);
+                let a = answer(ask(&e, &req, OTHER, tr));
+                assert_eq!(rcode_of(&a), rcode::NOTAUTH);
+                assert_eq!(tsig_error(&a), Some(error));
+                assert!(tr == Transport::Tcp || a.len() <= 512, "{}", a.len());
+            }
+        }
+    }
+
+    /// The names of a key and an algorithm can alone be too long for the
+    /// answer to repeat them.
+    #[test]
+    fn a_tsig_error_that_cannot_fit_is_left_out() {
+        let (e, key) = engine_with_long_key();
+        let algorithm = name(&long_name("a", "alg."));
+        for (tr, error) in [(Transport::Udp, None), (Transport::Tcp, Some(tsig::BADKEY))] {
+            let mut req = xfr::soa_query(&name("keyed.test."), 7);
+            let rd = tsig::rdata(algorithm.as_bytes(), now(), 300, &[1; 32], 7, 0, &[]);
+            tsig::push_tsig(&mut req, key.name.as_bytes(), &rd);
+            let a = answer(ask(&e, &req, OTHER, tr));
+            assert_eq!(rcode_of(&a), rcode::NOTAUTH);
+            assert_eq!(tsig_error(&a), error);
+            assert!(tr == Transport::Tcp || a.len() <= 512, "{}", a.len());
+        }
+    }
+
     #[test]
     fn transfers_rate_limited() {
         let e = engine();

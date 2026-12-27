@@ -673,6 +673,11 @@ pub struct Tsig {
 }
 
 impl Tsig {
+    /// The room [`push_tsig_error`] takes in an answer.
+    pub fn error_room(&self) -> usize {
+        self.key.wire_len() + 10 + self.algorithm.wire_len() + 16
+    }
+
     /// The length of the algorithm's full MAC, if it is one the control
     /// plane takes (hmac-sha256, -384, -512; RFC 8945 6 leaves out SHA-1
     /// and MD5 here).
@@ -955,7 +960,9 @@ impl Response {
     /// Drops records until the response fits limit
     /// and sets TC. Additional goes first, then answers from the end; the
     /// authority section stays unless not even it fits. Additional records
-    /// that are not needed (additional_needed) go without TC.
+    /// that are not needed (additional_needed) go without TC. When not even
+    /// the question and OPT fit, as with long names and room kept for a
+    /// TSIG, the EDNS options go too, and then the question.
     pub fn truncate(&mut self, limit: usize) {
         if self.len(true) <= limit {
             return;
@@ -967,6 +974,12 @@ impl Response {
             self.answer.clear();
             self.authority.clear();
             self.tc = true;
+            if self.len(false) > limit {
+                self.opts.clear();
+            }
+            if self.len(false) > limit {
+                self.question = None;
+            }
             return;
         }
         let mut size = overhead;

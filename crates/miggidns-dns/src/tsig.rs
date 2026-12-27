@@ -422,6 +422,11 @@ pub fn push_error(answer: &mut Vec<u8>, t: &Tsig, error: u16) {
     push_tsig(answer, t.name.as_bytes(), &rd);
 }
 
+/// The room [`push_error`] takes in the answer to the request `t` came with.
+pub fn error_room(t: &Tsig) -> usize {
+    tsig_len(&t.name, &t.algorithm, 0)
+}
+
 /// Appends to a NOTAUTH answer to the request `t` came with, signed with
 /// `key` outside the time window, the TSIG record of a BADTIME error (RFC
 /// 8945 5.2.3): the request's times, so that the client takes the answer
@@ -437,6 +442,11 @@ pub fn push_bad_time(answer: &mut Vec<u8>, t: &Tsig, key: &Key, now: u64) {
         BADTIME,
         other,
     );
+}
+
+/// The room [`push_bad_time`] takes in an answer.
+pub fn bad_time_room(key: &Key) -> usize {
+    tsig_len(&key.name, &key.algorithm.wire_name(), 64) + 6
 }
 
 /// Checks the TSIG of a one-message answer (as a client) to a request
@@ -857,6 +867,7 @@ mod tests {
         let mut r = vec![0xAB, 0xCD, 0x80, 9, 0, 0, 0, 0, 0, 0, 0, 0];
         let unsigned = r.len();
         push_bad_time(&mut r, &t, &k, NOW + 1000);
+        assert!(r.len() - unsigned <= bad_time_room(&k));
         let rm = parse(&r);
         let rt = Tsig::of(&rm).unwrap().unwrap();
         assert_eq!((rt.error, rt.time_signed), (BADTIME, NOW));
@@ -875,6 +886,7 @@ mod tests {
         r.truncate(unsigned);
         r[11] = 0;
         push_error(&mut r, &t, BADKEY);
+        assert_eq!(r.len() - unsigned, error_room(&t));
         let rt = Tsig::of(&parse(&r)).unwrap().unwrap();
         assert_eq!((rt.error, rt.mac.len(), rt.other.len()), (BADKEY, 0, 0));
     }

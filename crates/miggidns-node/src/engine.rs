@@ -1195,8 +1195,9 @@ impl Engine {
             if q.edns.is_some() {
                 s.resp.edns = Some(false);
             }
-            self.finish(q, None, rcode::NOTAUTH, tr, s, out);
-            wire::push_tsig_error(out, q.id, &t, error);
+            if self.finish_with_room(q, None, rcode::NOTAUTH, tr, s, out, t.error_room()) {
+                wire::push_tsig_error(out, q.id, &t, error);
+            }
             return Outcome::Reply;
         }
         // Known residual risk: over UDP the source can be spoofed, so a
@@ -1457,10 +1458,12 @@ impl Engine {
         }
         // Only a request whose MAC verified fails for its time.
         let bad_time = key.filter(|_| e == tsig::Error::BadTime);
-        self.finish(q, None, rcode::NOTAUTH, tr, s, out);
-        match bad_time {
-            Some(key) => tsig::push_bad_time(out, &t, key, now),
-            None => tsig::push_error(out, &t, code),
+        let room = bad_time.map_or_else(|| tsig::error_room(&t), tsig::bad_time_room);
+        if self.finish_with_room(q, None, rcode::NOTAUTH, tr, s, out, room) {
+            match bad_time {
+                Some(key) => tsig::push_bad_time(out, &t, key, now),
+                None => tsig::push_error(out, &t, code),
+            }
         }
     }
 
@@ -1475,6 +1478,22 @@ impl Engine {
         s: &mut Scratch,
         out: &mut Vec<u8>,
     ) {
+        self.finish_with_room(q, z, rc, tr, s, out, 0);
+    }
+
+    /// finish, keeping room bytes free for a TSIG record the caller appends.
+    /// Whether it fits: a made-up algorithm name can alone be too long.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_with_room(
+        &self,
+        q: &Query,
+        z: Option<&Zone>,
+        rc: u16,
+        tr: Transport,
+        s: &mut Scratch,
+        out: &mut Vec<u8>,
+        room: usize,
+    ) -> bool {
         s.resp.rcode = rc;
         // Before truncation empties the answer section.
         let outcome = stats::Outcome::of(rc, s.resp.aa, s.resp.answer.len());
@@ -1488,8 +1507,8 @@ impl Engine {
             (Transport::Udp, None) => wire::MIN_MSG_SIZE,
         };
         let signer = s.signer.take();
-        let room = signer.as_ref().map_or(0, tsig::Signer::room);
-        s.resp.truncate(limit.saturating_sub(room));
+        let signature = signer.as_ref().map_or(0, tsig::Signer::room);
+        s.resp.truncate(limit.saturating_sub(room + signature));
         s.resp.encode(z.map_or(&[], |z| &z.data), out);
         if let Some(signer) = signer {
             signer.sign(out, now_secs());
@@ -1512,6 +1531,7 @@ impl Engine {
                 None => sh.no_zone(rc, s.took()),
             }
         }
+        out.len() + room <= limit
     }
 }
 
