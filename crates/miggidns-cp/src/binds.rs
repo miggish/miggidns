@@ -4,6 +4,8 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use miggidns_dns::udp;
+
 use crate::Error;
 
 /// Whether `addr` takes connections to every address of its family.
@@ -59,8 +61,8 @@ pub fn tcp_listener(addr: SocketAddr) -> std::io::Result<tokio::net::TcpListener
 }
 
 /// A UDP socket on `addr` (see [`bound_socket`]). Needs the runtime.
-pub fn udp_socket(addr: SocketAddr) -> std::io::Result<tokio::net::UdpSocket> {
-    tokio::net::UdpSocket::from_std(bound_socket(addr, socket2::Type::DGRAM)?.into())
+pub fn udp_socket(addr: SocketAddr) -> std::io::Result<udp::Socket> {
+    udp::Socket::new(bound_socket(addr, socket2::Type::DGRAM)?.into(), addr)
 }
 
 /// Parses an IP address of `flag`; whitespace around it is ignored.

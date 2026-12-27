@@ -7,10 +7,12 @@ use crate::{
     engine::{Engine, MAX_TCP_MESSAGE, Outcome, PerSource, Scratch, Transport, UpstreamAnswer},
     stats::{LogLimit, Shard},
     transfer::Stream,
-    udp::{self, Local},
     wire::{self, Name},
 };
-use miggidns_dns::xfr;
+use miggidns_dns::{
+    udp::{self, Local},
+    xfr,
+};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::{
     cell::Cell,

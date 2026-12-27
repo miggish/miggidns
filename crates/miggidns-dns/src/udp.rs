@@ -7,7 +7,7 @@
 use std::{io, net::SocketAddr};
 use tokio::net::UdpSocket;
 
-/// A serving thread's UDP socket.
+/// A UDP socket that takes queries.
 pub struct Socket {
     sock: UdpSocket,
     /// Whether the socket is bound to every address.
@@ -22,7 +22,7 @@ pub struct Local(#[cfg(target_os = "linux")] Option<linux::Source>);
 impl Socket {
     /// Takes over `sock`, bound to `addr`. Needs the runtime.
     pub fn new(sock: std::net::UdpSocket, addr: SocketAddr) -> io::Result<Socket> {
-        let wildcard = crate::binds::is_wildcard(&addr);
+        let wildcard = addr.ip().is_unspecified();
         #[cfg(target_os = "linux")]
         if wildcard {
             linux::ask_for_source(&sock, addr.is_ipv6())?;
@@ -31,6 +31,10 @@ impl Socket {
             sock: UdpSocket::from_std(sock)?,
             wildcard,
         })
+    }
+
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.sock.local_addr()
     }
 
     /// The next datagram: its length, its sender and where it arrived.

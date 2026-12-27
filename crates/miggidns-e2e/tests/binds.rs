@@ -239,17 +239,41 @@ async fn a_wildcard_answers_from_the_address_asked() {
             if wildcard == "0.0.0.0" && from == "::1" {
                 continue;
             }
-            let out = Command::new("dig")
-                .args(["-r", "-b", from, &format!("@{to}")])
-                .args(["-p", &addr.port().to_string()])
-                .args(["+notcp", "+tries=1", "+time=2", "www.example.test.", "A"])
-                .output()
-                .expect("run dig");
-            let answer = text(&out);
+            let answer = dig_udp(from, to, addr.port());
             assert!(
                 answer.contains("status: REFUSED"),
                 "{listen} {to}: {answer}"
             );
         }
     }
+}
+
+/// So does the control plane's update listener.
+#[tokio::test]
+async fn a_wildcard_update_listener_answers_from_the_address_asked() {
+    let db = TestDb::new().await;
+    let port = free_port();
+    let _cp = ControlPlane::start_with(
+        &db,
+        Options {
+            extra_args: vec!["--dns-update-listen".into(), format!(":{port}")],
+            ..Default::default()
+        },
+    )
+    .await;
+    for (from, to) in [("127.0.0.1", "127.0.0.3"), ("::1", "::1")] {
+        let answer = dig_udp(from, to, port);
+        assert!(answer.contains("status: REFUSED"), "{to}: {answer}");
+    }
+}
+
+/// What `dig` says to an A query sent over UDP from `from` to `to`.
+fn dig_udp(from: &str, to: &str, port: u16) -> String {
+    let out = Command::new("dig")
+        .args(["-r", "-b", from, &format!("@{to}")])
+        .args(["-p", &port.to_string()])
+        .args(["+notcp", "+tries=1", "+time=2", "www.example.test.", "A"])
+        .output()
+        .expect("run dig");
+    text(&out)
 }

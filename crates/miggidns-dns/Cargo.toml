@@ -17,8 +17,12 @@ result_large_err = "allow"
 
 [dependencies]
 base64.workspace = true
+libc.workspace = true
 ring.workspace = true
+socket2.workspace = true
+tokio = { workspace = true, features = ["net"] }
 
 [dev-dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

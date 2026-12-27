@@ -13,6 +13,7 @@
 //!   and export.
 //! - [`tsig`]: signing and checking messages with shared keys (TSIG), one
 //!   message or a zone transfer's many.
+//! - [`udp`]: a socket that answers from the address a query was sent to.
 //! - [`xfr`]: zone transfers and NOTIFY: queries, reading a transfer into
 //!   stored records, and the full-zone answer a node sends.
 
@@ -23,6 +24,7 @@ pub mod rdata;
 pub mod record;
 pub mod stored;
 pub mod tsig;
+pub mod udp;
 pub mod wire;
 pub mod xfr;
 pub mod zonefile;

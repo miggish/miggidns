@@ -21,7 +21,7 @@ use std::{
 use base64::Engine;
 use miggidns_dns::{
     message::{FLAG_AA, FLAG_QR, FLAG_RD, FLAG_TC, Message, push_rr},
-    rdata, record,
+    rdata, record, udp,
     wire::{self, CLASS_IN, Name, opcode, rcode, rtype},
 };
 use sea_orm::{
@@ -29,7 +29,7 @@ use sea_orm::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream, UdpSocket},
+    net::{TcpListener, TcpStream},
     sync::{OwnedSemaphorePermit, Semaphore, watch},
 };
 
@@ -189,7 +189,7 @@ pub async fn listen(
 
 /// Binds UDP, then TCP on the port UDP got: for port 0 another port is
 /// tried when TCP has that one in use.
-async fn bind_both(addr: SocketAddr) -> std::io::Result<(UdpSocket, TcpListener)> {
+async fn bind_both(addr: SocketAddr) -> std::io::Result<(udp::Socket, TcpListener)> {
     let mut attempt = 0;
     loop {
         let udp = crate::binds::udp_socket(addr)?;
@@ -205,10 +205,10 @@ async fn bind_both(addr: SocketAddr) -> std::io::Result<(UdpSocket, TcpListener)
 }
 
 impl UpdateServer {
-    async fn serve_udp(self: Arc<Self>, socket: Arc<UdpSocket>) {
+    async fn serve_udp(self: Arc<Self>, socket: Arc<udp::Socket>) {
         let mut buf = vec![0; 65535];
         loop {
-            let (n, peer) = match socket.recv_from(&mut buf).await {
+            let (n, peer, local) = match socket.recv(&mut buf).await {
                 Ok(r) => r,
                 Err(e) => {
                     tracing::warn!("update listener (UDP): {e}");
@@ -229,7 +229,7 @@ impl UpdateServer {
             tokio::spawn(async move {
                 let answer = server.handle(&request, true, peer, permit).await;
                 if let Some(answer) = answer
-                    && let Err(e) = socket.send_to(&answer, peer).await
+                    && let Err(e) = socket.send(&answer, peer, local).await
                 {
                     tracing::warn!(%peer, "failed to write the answer: {e}");
                 }
