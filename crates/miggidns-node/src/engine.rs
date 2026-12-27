@@ -1097,13 +1097,18 @@ impl Engine {
         if e.version > 0 {
             return Some(rcode::BADVERS);
         }
+        // Each option counts once: RFC 7873 5.2 has every COOKIE but the first
+        // ignored, and an NSID per 4 bytes of query would amplify it.
+        let (mut nsid, mut cookie) = (false, false);
         for (code, data) in q.options(pkt) {
             match code {
                 // RFC 5001: only when asked for.
-                edns::NSID if !self.cfg.nsid.is_empty() => {
+                edns::NSID if !self.cfg.nsid.is_empty() && !nsid => {
+                    nsid = true;
                     s.resp.add_opt(edns::NSID, &self.cfg.nsid)
                 }
-                edns::COOKIE => {
+                edns::COOKIE if !cookie => {
+                    cookie = true;
                     if !cookie::well_formed(data.len()) {
                         return Some(rcode::FORMERR);
                     }

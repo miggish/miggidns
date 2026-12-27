@@ -1329,6 +1329,40 @@ fn target_addresses_in_additional() {
     assert!(m.sections[2].is_empty());
 }
 
+/// An option given many times is answered once: 4 bytes of query each would
+/// bring back the whole NSID or a cookie.
+#[test]
+fn repeated_edns_options_answered_once() {
+    let e = engine();
+    let peer: SocketAddr = "192.0.2.99:5353".parse().unwrap();
+    let nsid = [0, 3, 0, 0];
+    let cookie = |c: &[u8; 8]| [&[0, 10, 0, 8][..], c].concat();
+    let mut opts = [nsid.to_vec(), cookie(b"clientck")].concat();
+    for _ in 0..100 {
+        opts.extend(nsid);
+        opts.extend(cookie(b"another!"));
+    }
+    // One too short to be a cookie is ignored like any other after the first.
+    opts.extend([0, 10, 0, 1, 0]);
+    for tr in [Transport::Udp, Transport::Tcp] {
+        let q = query("de.de.de", rtype::A, Some((4096, false)), &opts);
+        let mut s = Scratch::default();
+        let mut out = Vec::new();
+        let o = e.handle(&q, peer, tr, None, &mut s, &mut out);
+        assert_eq!(o, Outcome::Reply);
+        let m = Msg::parse(&out);
+        assert_eq!(m.rcode, rcode::NOERROR);
+        let opt: Vec<_> = m.sections[2].iter().filter(|r| r.1 == rtype::OPT).collect();
+        assert_eq!(opt.len(), 1);
+        // The NSID, then the client's first cookie and the server's.
+        let rd = &opt[0].2;
+        assert_eq!(rd[..8], *b"\x00\x03\x00\x04fuzz");
+        assert_eq!(rd[8..10], [0, 10]);
+        assert_eq!(rd[12..20], *b"clientck");
+        assert_eq!(rd.len(), 12 + wire::u16_at(rd, 10) as usize);
+    }
+}
+
 /// Records of a zone below the apex of a child zone served here too are
 /// hidden, also from the CNAMEs, MX and SRV of the parent that point there.
 /// The parent has no NS records for the child.
