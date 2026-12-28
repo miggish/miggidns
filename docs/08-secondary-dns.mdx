@@ -26,8 +26,10 @@ curl -s -X POST $API/accounts/$ACCOUNT/zones -H "Authorization: Bearer $TOKEN" \
 
 A primary is an IP address with an optional port (default 53). It must be a **public**
 address. `primaryKey` is optional but recommended: the transfers are then TSIG-signed. On your
-primary, allow transfers to the nodes' addresses with the same key.
-
+primary, allow SOA queries and transfers from the control plane's address with the same key: the
+control plane copies the zone, not the nodes. Set
+[`--transfer-source`](/miggidns/self-hosting/control-plane) to fix that address on a host with
+several.
 
 ### How it works
 
@@ -95,6 +97,10 @@ zone "example.com" {
   primaries { <node address> key "xfer"; };
 };
 ```
+
+BIND only loads a zone with `NS` records at the apex. A zone gets them from the
+[nameservers](/miggidns/nameservers) of its pools; if those have no names, add the records
+yourself.
 
 ## Routes
 

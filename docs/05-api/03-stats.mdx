@@ -6,7 +6,9 @@ description: Query counts, answer types and answer times per zone, account and n
 Each edge node sends query counts to the control plane once a minute. It starts a fresh
 bucket each minute and keeps up to 60 unacknowledged buckets in memory for retries.
 Restarting the node discards the current bucket and pending reports. The control plane
-retains the counts it already received.
+retains the counts it already received. When the counts of one minute take more than 8 MiB, which
+takes tens of thousands of busy zones on a node, the zones with the fewest queries are left out of
+that minute.
 
 The control plane keeps them in two resolutions:
 

@@ -88,7 +88,15 @@ Text without quotes is one string: `v=spf1 include:_spf.example.net -all`. Text 
 resolvers expect.
 
 For several strings, quote each one: `"first part" "second part"`. Escapes such as `\"` and
-`\059` work as in zone files.
+`\059` work as in zone files. An empty text is written as `""`.
+
+### CNAME
+
+A CNAME to a name in the same zone is answered with the records of that name too. If that name
+does not exist, the answer is the CNAME with `NXDOMAIN`; if it has no records of the type asked
+for, the CNAME with `NOERROR` and the zone's SOA. In a zone signed with
+[DNSSEC](/miggidns/dnssec), a resolver that asks for signatures gets `NOERROR` and a signed
+denial in both cases.
 
 ### ALIAS
 
